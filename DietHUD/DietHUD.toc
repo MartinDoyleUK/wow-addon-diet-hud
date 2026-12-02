@@ -1,0 +1,10 @@
+## Interface: 16001
+## Title: DietHUD
+## Notes: Spike: DHUD-style arcs for player and target health and power.
+## Version: 0.1.0-spike
+## SavedVariables: DietHUDDB
+
+Core.lua
+Slices.lua
+HUD.lua
+Diag.lua

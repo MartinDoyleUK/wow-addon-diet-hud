@@ -1,0 +1,117 @@
+# Notes
+
+Durable things learned while building DietHUD. Newest last.
+
+## 2026-11-30: spike set-up
+
+- **Forever's TOC suffix is `_Camelot`.** Multi-flavour addons ship `*_Camelot.toc` files with `## Interface: 16001` (EnhanceQoL and Plater do). DietHUD only targets Forever, so a plain `DietHUD.toc` is enough.
+- **Forever-aware addons (EnhanceQoL, Plater) already use the Midnight secret-value API**: `issecretvalue`, `canaccessvalue`, `issecrettable`, `C_CurveUtil.CreateCurve` / `CreateColorCurve`, `UnitHealthPercent(unit, usePredicted, curve)`, `CurveConstants.ScaleTo100`, `Enum.LuaCurveType`, `SetAlphaFromBoolean`, `C_StringUtil`. They guard each one, so presence in their code does not prove presence in this client; `/diethud diag` checks.
+- **The repository's `.git` must stay out of the game folder**, which is why only `DietHUD/` is linked (see `AGENTS.md`).
+- **`/reload` loads a brand-new addon folder on this client.** The assumption was that a new folder needs a full restart; DietHUD, textures included, loaded on the first `/reload` after it was linked, with no errors.
+
+## 2026-11-30: first `/diethud diag` results (client 1.60.1.71139, open world, no instance)
+
+- **Secrets apply out of combat too.** The out-of-combat run and the run 1.5 s into combat were identical, so nothing should assume values are plain out of combat.
+- **Secret:** `UnitHealth`, `UnitHealthMissing`, `UnitHealthPercent`, `UnitGetTotalAbsorbs`, `UnitGetIncomingHeals`, `UnitPower`, `UnitPowerMissing`, `UnitPowerPercent` for both player and target; `UnitHealthMax` and `UnitPowerMax` **only for the target** (plain for the player).
+- **Plain:** `UnitExists`, `UnitIsDeadOrGhost`, `UnitAffectingCombat`, `UnitCanAttack`, `UnitReaction`, `UnitName`, `UnitLevel`, `UnitClass`, `UnitPowerType` (so colour by power type and show/hide by target are safe).
+- **Widgets accept secrets:** `FontString:SetText` and `SetFormattedText("%d", secret)` accept them (`GetText` then returns a secret); `StatusBar:SetMinMaxValues` / `SetValue` accept them (`GetValue` returns a secret). In Lua, `string.format` and `..` with a secret **do not error**: they return a secret string. Text on the arcs is therefore possible; measuring or comparing it is not.
+- **Colour curves exist and work:** `C_CurveUtil` has `CreateColorCurve`, `CreateCurve`, `EvaluateColorFromBoolean`, `EvaluateColorValueFromBoolean`, `EvaluateGameCurve`; `CurveConstants` has `Reverse`, `ReverseTo100`, `ScaleTo100`, `ZeroToOne`; `Enum.LuaCurveType` has `Cosine`, `Cubic`, `Linear`, `Step`. `UnitHealthPercent("player", true, colourCurve)` returns a colour object with secret components, and `StatusBar:SetStatusBarColor(colour:GetRGB())` accepts them.
+- **Widget helpers present:** `SetAlphaFromBoolean` (StatusBar and Texture), `SetVertexColorFromBoolean` (Texture), and `HasSecretValues` / `HasSecretAspect` / `IsPreventingSecretValues`. All eight secret helper globals exist, plus `C_Secrets`, `secretwrap` and `dropsecretaccess`.
+- No errors in either run, or in the HUD during the fight; all four arcs tracked correctly in combat.
+
+## 2026-11-30: colour and text added
+
+- **Health colour by percentage** uses `C_CurveUtil.CreateColorCurve` (red 0, yellow 0.5, green 1) through `UnitHealthPercent(unit, true, curve)`, then `SetStatusBarColor(colour:GetRGB())`, as proven by the first diag.
+- **Text** uses `SetFormattedText("%d%%", UnitHealthPercent(unit, true, CurveConstants.ScaleTo100))` for health and `SetFormattedText("%d", UnitPower(...))` for power. The diag now also probes whether `AbbreviateNumbers`, `AbbreviateLargeNumbers` and `BreakUpLargeNumbers` accept a secret, and lists `C_StringUtil`, for shortening large numbers later.
+
+## 2026-12-01: design pack v2 applied
+
+- **The pack's coordinates are y-down** (its status icons sit "above" at y -184 to -164, and the text at +245 to +285 is below the canvas at +222), so `HUD.lua` negates them.
+- **The per-bar insets are done by cropping the art, not with `SetTexCoord`.** A StatusBar rewrites its texture's coordinates as it fills, so the README's `SetTexCoord` suggestion would not stick. `tools/import_design.py` crops 19 px (health) and 7 px (power) from the top and bottom of each fill and sheen, and `HUD.lua` insets those StatusBars by 9.5 and 3.5 units. A composited check put the 50% fill cut exactly on the 50% tick.
+- **Every layer is resampled to 256 x 1024.** The pack is 256 x 768, which is not a power of two, and the cropped fills are 730 and 754 px tall. It is not proven that this client needs power-of-two textures, but the stretch costs nothing because the game maps each texture onto its frame anyway. The cost is size: 18 uncompressed TGAs of 1 MB each.
+- **Barlow Condensed SemiBold** came from `google/fonts` (`ofl/barlowcondensed`), with its `OFL.txt`.
+- **Child frames always draw above their parent**, so the outline and text sit on an overlay frame 3 levels above the side frame, above the fill (+1) and sheen (+2) StatusBars.
+- **Druid mana** relies on the player's `UnitPowerMax(player, Mana)` being plain (the first diag showed this) to decide whether to show the arc. The value itself goes straight to the bar.
+- **Not built from the pack:** the combo point pips, the cast lane and the status icon slots.
+- **Swapping texture files while the game runs shows solid green boxes.** The old `arc_*` textures were deleted while the game was running. The left side kept drawing from memory, but the target side reloads its textures each time it reappears, found the files gone, and drew the whole right canvas as the green missing-texture placeholder until `/reload`. Not a bug in the build. After changing textures, `/reload` before judging them.
+- **In-game confirmation of the colour curve and text** (same screenshot, previous build): at 76% health the player's arc was lime, which is right for the old green-yellow-red curve, and `76%` / `72` rendered under it. So `SetFormattedText("%d%%", <secret percent>)` works.
+
+## 2026-12-01: angled fill edge (experiment) and combo points
+
+- **ImageMagick's TGA writer flips images upside down.** It marks rows as bottom-left origin but writes them top first. The arc art is symmetric top to bottom, so the first v2 textures were upside down without it showing. `tools/import_design.py` now uses ImageMagick only to read and resample, and writes the TGAs itself in the format the first placeholders proved in game.
+- **How the angled edge works.** A StatusBar can only cut flat, and the addon cannot read the value to place an angled cut. So the player's health fill is cut into 16 wedges along radial lines through the circle centre. Each wedge is its own StatusBar covering only its rows, fed the health percentage over its own range, with a mask pinned to the top of its fill. Each mask's slanted edge follows the radial line at the middle of its wedge. A full wedge's top is radial in the art itself, so wedges meet along radial seams.
+  - The edge for a value is the radial line whose highest point across the band sits on the flat cut: the outer corner above the circle's centre line, the inner corner below it. So the angled edge never needs to show anything above the cut.
+  - Each wedge also takes 1.5 units of pixels below its lower seam, so it overdraws the wedge beneath and texture filtering cannot open a hairline at the seam. Wedge boxes are padded with transparent rows to 64 px, so the slice art is used pixel for pixel.
+  - Offline simulation against the ideal radial edge: 5 to 22 of 22,676 solid pixels differ at most values, and 98 near 6%, where the fixed mask angle is furthest from the true angle (at most 1.6 units, at the very ends).
+  - **Unproven:** whether Forever lets a mask be pinned to a fill whose size comes from a secret value. `/diethud diag` now reports this.
+- **Combo points** use one StatusBar per pip spanning (index - 1) to index, fed the combo count, so a pip is empty or full without Lua comparing the (possibly secret) count. The diag now reports whether `UnitPower(player, ComboPoints)` is secret.
+
+## 2026-12-01: deliberate departures from the pack
+
+- **Frame ticks removed.** The 25/50/75% ticks clashed with the dividers between the angled-edge slices. `remove_ticks` rebuilds the rows around each tick from the same radius a little further along the arc, where the frame is only the band's outline.
+- **Druid mana moved inside the health arc,** from radius 598-606 to 549-557 units, with the pack's 3-unit gap. This takes the cast lane the pack reserved at 551-557; a cast bar will need its own place. The fill, track and sheen are remapped radially, keeping each point's angle so the ends stay on the shared end line. The outline is redrawn by `draw_outline` in the pack's style, because the pack's version is clipped at the canvas edge, and those clipped ends would land inside the canvas once moved. The drawer matches the pack's own mana outline to 0.3% RMSE. The mana inset is now 15.5 units (31 px).
+- **Combo points moved to the player's side,** at the pack's pip positions measured from the left canvas's outer edge. They sit outside the power arc, in the space the mana arc used to have.
+
+## 2026-12-01: cast bar, and slices and dividers on every bar
+
+- **Cast bar.** It is driven by `UnitCastingDuration` / `UnitChannelDuration` duration objects passed to `StatusBar:SetTimerDuration`, the pattern EnhanceQoL's Forever castbars use, so the cast times never pass through Lua. Every cast event just re-reads `UnitChannelInfo` / `UnitCastingInfo`, so a failed second attempt during a cast leaves the running bar alone. It has two lanes: `cast_inner` (540-546 units, inside the mana arc, used while mana shows) and `cast_outer` (551-557, the pack's original cast lane, otherwise).
+  - At radius 540 the arc's ends cross the canvas's inner edge, so `cast_inner` is drawn on its own canvas shifted 16 units inwards (`BAR_SHIFT` in `HUD.lua`, the third `THIN_BARS` value in the script).
+  - The cast bar is **not sliced**: `SetTimerDuration` drives one StatusBar's whole range, so it cannot be split across slices.
+- **Slices and dividers on every bar.** Health and power on both sides and the mana arc are sliced. Their power fills use `UnitPowerPercent(unit, powerType, false, CurveConstants.ScaleTo100)`, the call EnhanceQoL makes. The segment dividers first seen on the health experiment were never drawn on purpose. They are now drawn into the fill (darkened 30%, `DIVIDER_STRENGTH`) and the sheen (alpha dimmed by the same amount), 1 unit wide, just below each seam, so their contrast is set rather than accidental.
+  - If whatever made the original dividers visible is still there in game, the health arc could show them doubled; check that first if the dividers look heavier than expected.
+- **Right-side art is not an exact mirror of the left** (about 2,800 pixels differ per layer, probably grain and antialiasing), so each side is sliced from its own art. The slice boxes come out identical, so `Slices.lua` keeps one placement per bar.
+- **Texture weight:** about 190 files and 42 MB, mostly 1 MB uncompressed TGAs. Fine locally (git compresses them to a few MB); worth shrinking (smaller masks, or BLP) before any release.
+
+## 2026-12-01: fainter dividers, target cast bar
+
+- **Dividers lightened** from 30% to 12% darkening (`DIVIDER_STRENGTH = 0.12`): the aim is "just a hint".
+- **Target cast bar** in the `cast_outer` lane (551-557 units) on the right, just inside the target's health arc. The art is the left lane mirrored. It uses the same duration-object mechanism and events as the player's, registered for both units; a newly selected target is checked for a cast already in progress.
+
+## 2026-12-01: dividers too strong when faded, and why
+
+- **The cause: overlapping slices.** Each slice overdrew 1.5 units of the slice below its seam, so that strip was drawn twice. At full opacity that changes nothing, but faded (bar opacity 0.36 with no target), two translucent layers stack to 0.59, a bright line at every seam. That strip was also most of the "segment dividers" first seen on the health experiment, which is why they looked accidental.
+- **The fix: no overlap** (`SLICE_OVERLAP_UNITS = 0`), so every pixel is drawn once, and the dividers are centred on the seams. A simulation with per-slice bilinear downscaling (0.7x) showed the dividers keep the same strength from faded (0.36) to targeting (0.72).
+  - Even at `DIVIDER_STRENGTH = 0`, the seams show as a faint hairline, because filtering at the slice edges lets a little track through. So the drawn divider is set to 0.1, a hint on top of that.
+
+## 2026-12-01: dividers are light lines again, on purpose
+
+- The **light** dividers (the old overlap strip, which read as a lighter line) were preferred to the dark ones that removing the overlap left: the dark ones are the filtering hairline plus the darkening.
+- **Dividers are now white lines drawn into the sheen** (`DIVIDER_GLOW = 0.2`, across the band's width). The game adds the sheen on top of the fill, so the line is lighter than the fill at any opacity, and because nothing is drawn twice it scales with the HUD's fade. The fill itself is no longer darkened.
+- **The sheen is now sliced with the fill**, with the same masks, so its highlight and the dividers follow the angled edge and never show past the fill. That is 16 more StatusBars per sliced bar.
+- Simulated with per-slice filtering at 0.36, 0.72 and 0.9 opacity: the same light line at each. A trace of the dark filtering hairline can still show where the light line is thinnest.
+
+## 2026-12-01: dividers only with a target
+
+- In game, removing the slice overlap left dark notches at the seams (seen in a screenshot), stronger than the simulation predicted. Most likely the masks' approximate angle trims the corner of each full slice, and the overlap had been covering that. The light-line version did not hide them.
+- **The decision: no dividers with no target, and the original dividers with one.** So the textures are back, byte for byte, to the version preferred at targeting opacity (1.5-unit overlap, 12% darkening, sheen dimmed at the seams). HUD.lua now shows a sliced bar's slices and its "divided" sheen only while a target exists, and otherwise its plain fill and plain sheen. The plain fill has no seams, so a faded HUD has no bright lines.
+- **Trade-off:** with no target the fill's moving edge is flat again (the plain fill is cut by a horizontal line). The angled edge comes back with the dividers.
+
+## 2026-12-02: second `/diethud diag`, combo row, incoming heals
+
+- **Diag results** (out of combat, and 1.5 s into a fight with a hostile target):
+  - `AbbreviateNumbers`, `AbbreviateLargeNumbers` and `BreakUpLargeNumbers` all accept a secret and return a secret, so `12.3K`-style text is possible.
+  - A mask pinned to a secret-filled bar is accepted (and the angled edge works in game).
+  - `UnitPower(player, ComboPoints)` is **plain**. The pips still feed it to StatusBars, which costs nothing.
+  - Cast duration APIs and `StatusBar:SetTimerDuration` are present.
+  - `UnitGetIncomingHeals` is secret for the player and **nil for a hostile target**. A hostile target's power, max power and power percent were plain out of combat and secret in it.
+- **`Frame:SetIsFrameBuffer` crashes the Forever client** when anything in the buffered frame changes (other Forever addons' source comments record `ASSERT(flattenedBatch != nullptr)` and `CSimpleRender.cpp` asserts). So true group opacity is not available to fix the doubled slice seams when the HUD fades; the angled edge with no target needs another way.
+- **Combo points moved to a row in the middle**, centred between the sides at the screen centre. The row has its own opacity: 0.9 in combat, 0.1 out of it.
+- **Incoming heals** use the anchoring pattern EnhanceQoL's Forever unit frames use: regions anchored to a StatusBar's fill texture (whose size comes from a secret) plus `SetClipsChildren`. An invisible StatusBar fed the incoming heals is pinned to the health edge, and a clip frame between the edge and its top shows the health arc's own art in a paler colour. The heal amount comes from `CreateUnitHealPredictionCalculator` / `UnitGetDetailedHealPrediction` where present, otherwise `UnitGetIncomingHeals`.
+
+## 2026-12-02: angled edge with no target ("smooth" slices); combo row under the character
+
+- **The angled edge is wanted with no target too.** Group opacity (`SetIsFrameBuffer`) crashes Forever, so the fix is a second slice set for no target, `*_smooth_slice*`: no overlap (nothing drawn twice, so no bright seams when faded) and no dividers. The divided set and its textures are byte-for-byte unchanged.
+- **Root cause of the dark notches seen without the overlap** (found offline): below the circle's centre line, each slice's mask (the radial line at the slice's middle) is steeper than the slice's own top seam, so on a full slice it trims a sliver off the seam's outer end. Above the centre line the middle line clears the seam. The smooth masks use the top seam's line below the centre line, and sit `SMOOTH_MASK_MARGIN_UNITS` (0.75) higher so the mask's soft edge does not dim the seam's pixels. An offline check found no full slice trimmed except the top two of each bar, where the mask cuts the bar's own end; the divided set does the same there.
+- **Left to see in game:** where two translucent slices meet edge to edge, texture filtering can still leave a faint hairline (estimated at most about 9% darker at idle opacity, more at full). Renders cannot settle this (see the 2026-12-01 notes), so it needs a screenshot.
+- About 16 MB more textures (160 files).
+- **Combo row** moved to 165 units below the screen centre, just under the character at the default camera, and the pips are 20% bigger (34 units, 38 apart).
+
+## 2026-12-02: public on GitHub
+
+- **The repository is `MartinDoyleUK/wow-addon-diet-hud`**, MIT licensed, with the font under its own OFL. It was published as a single initial commit; the earlier working history is not public, so these notes cite no commit hashes.
+- `ci-ok` is a Lua 5.1 syntax check (`luac5.1 -p`), a Python syntax check of `tools/`, and a check that `AGENTS.md` is the only agent instruction file.
+
+## 2026-12-02: everything confirmed in game; target name
+
+- **Confirmed in game:** the smooth no-target slices (angled edge, no seam lines seen), the combo row under the character, the heal prediction and the target cast bar. Every feature built so far is now confirmed.
+- **Target name** on the target side's third text line (the line the player side uses for druid mana). `UnitName`, `UnitIsPlayer`, `UnitClass` and `UnitReaction` are plain for the target (diag), so the colour logic compares them after `ns.IsSecret`; a secret would fall back to the plain text colour. When the power text is hidden (dead, or an NPC using rage) the name moves up to the second line, under the health text.

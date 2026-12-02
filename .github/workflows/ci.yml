@@ -1,0 +1,46 @@
+name: CI
+
+# `ci-ok` is the required check of this repository's default-branch ruleset: a pull request
+# merges only once it has passed on a branch that is up to date with main. A pull_request run tests GitHub's merge of the
+# branch into main, so with that rule it tests exactly what main will become.
+# Keep the job name, which the ruleset requires by name, and add no path filters: a required
+# check that never reports blocks the pull request.
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  ci-ok:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Agent instructions live in AGENTS.md only: a CLAUDE.md anywhere in the repository makes
+      # Claude Code ignore AGENTS.md, and a second AGENTS.md below the root or a Copilot or Cursor
+      # file would be a drifting second copy. This flags one for the owner to deal with.
+      - name: AGENTS.md is the only instruction file
+        run: |
+          # NUL-delimited end to end: git quotes unusual names otherwise, and a newline inside a
+          # name must not split a record; only the matches are translated for display.
+          stray=$(git ls-files -z | grep -zE '(^|/)(CLAUDE(\.local)?\.md|AGENTS\.override\.md|GEMINI\.md|REVIEW\.md|\.cursorrules)$|(^|/)\.(claude|cursor)/rules/|^\.github/(copilot-instructions\.md|instructions/.*\.instructions\.md)$|/AGENTS\.md$' | tr '\0' '\n' || true)
+          if [ -n "$stray" ]; then
+            echo "::error::Instruction files other than AGENTS.md are committed:"
+            echo "$stray"
+            exit 1
+          fi
+      # The game runs Lua 5.1, so the addon's files must at least compile under it. This is a
+      # syntax check only: nothing here can run the addon outside the game.
+      - name: Lua 5.1 syntax check
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq lua5.1
+          luac5.1 -p DietHUD/*.lua
+      - name: Python syntax check (tools)
+        run: python3 -m py_compile tools/*.py
