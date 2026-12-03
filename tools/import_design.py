@@ -481,12 +481,19 @@ def add_dividers(rgba, band, side, dim_alpha=False):
     return out
 
 
-def write_mask(band, side, slice_index, target, smooth=False):
-    """White below the slanted edge, transparent above."""
+def write_mask(band, side, slice_index, target, smooth=False, inverse=False):
+    """White below the slanted edge, transparent above.
+
+    inverse: the complement, for the incoming-heal overlay, which starts where
+    the health fill's angled edge stops. White above the same slanted edge,
+    transparent below, with the crop line across the middle of the mask
+    instead of at its top, so the mask covers a slice's rows both above and
+    below the edge."""
     width = ART_WIDTH
     height = MASK_HEIGHT_UNITS * PX_PER_UNIT
     x_ref, slope = band.mask_line(slice_index, no_trim=smooth)
     margin = SMOOTH_MASK_MARGIN_UNITS if smooth else 0.0
+    crop_depth = MASK_HEIGHT_UNITS / 2 if inverse else 0.0
     rgba = bytearray(width * height * 4)
     step = 1.0 / MASK_SUPERSAMPLE
     total = MASK_SUPERSAMPLE * MASK_SUPERSAMPLE
@@ -496,8 +503,8 @@ def write_mask(band, side, slice_index, target, smooth=False):
             for sy in range(MASK_SUPERSAMPLE):
                 for sx in range(MASK_SUPERSAMPLE):
                     x = x_from_outer(px + (sx + 0.5) * step, side)
-                    depth = (py + (sy + 0.5) * step) / PX_PER_UNIT
-                    if depth >= (x - x_ref) * slope - margin:
+                    depth = (py + (sy + 0.5) * step) / PX_PER_UNIT - crop_depth
+                    if (depth >= (x - x_ref) * slope - margin) != inverse:
                         covered += 1
             level = round(255 * covered / total)
             offset = (py * width + px) * 4
@@ -641,6 +648,14 @@ def main():
                 slices_by_bar.setdefault(name, slices)  # both sides share placement
                 smooth = write_slices(name, band, side, {"fill": fill}, smooth=True)
                 smooth_by_bar.setdefault(name, smooth)
+                # The angled incoming-heal overlay sits on the player's health arc
+                # (HUD.lua explains why the target's cannot have one).
+                if name == "health" and side == "left":
+                    for index in range(SLICE_COUNT):
+                        write_mask(band, side, index,
+                                   OUT_DIR / f"{name}_mask_{side}_inverse_slice{index + 1:02d}.tga",
+                                   smooth=True, inverse=True)
+                    print(f"wrote {name} {side} inverse masks")
         write_slice_data({"slices": slices_by_bar, "smoothSlices": smooth_by_bar})
 
 
