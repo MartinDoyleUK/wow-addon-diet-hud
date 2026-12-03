@@ -570,6 +570,100 @@ end
 local auraProbeContainer -- created once; frames cannot be destroyed
 local auraProbeSlotCount = 0
 
+-- Icons that stack from the top of an arc need an aura GROUP: the engine
+-- shows the first few matching auras in order, with no gaps, and lays their
+-- buttons out in a straight line. To follow the arc, the addon must either
+-- move each button itself or shift its own icon inside each button by an
+-- amount that depends on the button's place in the line. So this reports
+-- whether a group can be made, whether its buttons can be moved after the
+-- engine has laid them out, and whether button N of the group is the Nth in
+-- the line (from where each one sits, if the client lets Lua read that).
+local AURA_PROBE_GROUP = "DietHUDProbeGroup"
+local AURA_PROBE_GROUP_SIZE = 3
+local auraProbeGroupAdded = false
+local auraProbeGroupCreated = 0
+
+local function DescribePosition(frame)
+	local okTop, top = pcall(frame.GetTop, frame)
+	local okLeft, left = pcall(frame.GetLeft, frame)
+	if not (okTop and okLeft) then
+		return "position unreadable (errors)"
+	end
+	if ns.IsSecret(top) or ns.IsSecret(left) then
+		return "position secret"
+	end
+	if type(top) ~= "number" or type(left) ~= "number" then
+		return "position not set"
+	end
+	return ("left %d, top %d"):format(left, top)
+end
+
+local function AddProbeGroup(container)
+	if auraProbeGroupAdded then
+		return
+	end
+	auraProbeGroupAdded = true
+	local options = {
+		maxFrameCount = AURA_PROBE_GROUP_SIZE,
+		initializeFrame = function(button)
+			auraProbeGroupCreated = auraProbeGroupCreated + 1
+			local order = auraProbeGroupCreated
+			local okInit, err = pcall(function()
+				button:SetSize(24, 24)
+				local icon = button:CreateTexture(nil, "ARTWORK")
+				-- Shifted sideways by the creation order, as the arc layout would.
+				icon:SetSize(24, 24)
+				icon:SetPoint("CENTER", button, "CENTER", order * 4, 0)
+				button:SetIcon(icon)
+				button.dietHUDProbeOrder = order
+			end)
+			Emit("    group initializeFrame call " .. order .. ": "
+				.. (okInit and "size, shifted icon and SetIcon accepted" or ("errors (" .. ShortError(err) .. ")")))
+		end,
+	}
+	Emit("  " .. TryCall("AddAuraGroup(HELPFUL, max " .. AURA_PROBE_GROUP_SIZE .. ")",
+		container.AddAuraGroup, container, AURA_PROBE_GROUP, "HELPFUL", options))
+	local flowAxis = AnchorUtil and AnchorUtil.FlowLayoutAxis
+	Emit("  AnchorUtil.FlowLayoutAxis: " .. ListNames(SortedKeys(flowAxis)))
+	if type(flowAxis) == "table" and flowAxis.Vertical ~= nil then
+		Emit("  " .. TryCall("SetFlowLayoutAxis(Vertical)", container.SetFlowLayoutAxis, container, flowAxis.Vertical))
+	end
+	Emit("  enums named *AuraSort* or *FlowLayout*: " .. ListNames(SortedKeys(Enum, function(name)
+		return name:find("AuraSort") ~= nil or name:find("FlowLayout") ~= nil
+	end)))
+end
+
+-- After the container has updated: each group button's place, then whether
+-- it can still be moved.
+local function ReportProbeGroup(container)
+	local okCount, count = pcall(container.GetAuraGroupFrameCount, container, AURA_PROBE_GROUP)
+	if not okCount then
+		Emit("  GetAuraGroupFrameCount: error (" .. ShortError(count) .. ")")
+		return
+	end
+	if ns.IsSecret(count) or type(count) ~= "number" then
+		Emit("  GetAuraGroupFrameCount: " .. Describe(count))
+		return
+	end
+	Emit("  group buttons: " .. count .. " (up to " .. AURA_PROBE_GROUP_SIZE .. ", one per buff on you)")
+	for index = 1, math.min(count, AURA_PROBE_GROUP_SIZE) do
+		local okFrame, frame = pcall(container.GetAuraGroupFrame, container, AURA_PROBE_GROUP, index)
+		if not okFrame then
+			Emit("    button " .. index .. ": GetAuraGroupFrame errors (" .. ShortError(frame) .. ")")
+		elseif ns.IsSecret(frame) or type(frame) ~= "table" then
+			Emit("    button " .. index .. ": " .. Describe(frame))
+		else
+			local order = frame.dietHUDProbeOrder
+			Emit("    button " .. index .. ": created " .. (type(order) == "number" and ("#" .. order) or "unmarked")
+				.. "; " .. ReadBack("IsShown", frame.IsShown, frame) .. "; " .. DescribePosition(frame))
+			Emit("      " .. TryCall("move it after layout (ClearAllPoints, SetPoint)", function(button)
+				button:ClearAllPoints()
+				button:SetPoint("CENTER", UIParent, "CENTER", 40, -30 * index)
+			end, frame) .. "; then " .. DescribePosition(frame))
+		end
+	end
+end
+
 local function ProbeAuraFrames()
 	local isLoaded = C_AddOns and C_AddOns.IsAddOnLoaded
 	if type(isLoaded) == "function" then
@@ -616,6 +710,7 @@ local function ProbeAuraFrames()
 	local okSlot, slotFrame = pcall(container.AddAuraSlot, container, slotKey, "HELPFUL", options)
 	Emit("  AddAuraSlot(" .. slotKey .. ", HELPFUL) " .. when .. ": "
 		.. (okSlot and ("accepted, returned " .. Describe(slotFrame)) or ("REJECTED (" .. ShortError(slotFrame) .. ")")))
+	AddProbeGroup(container)
 	Emit("  " .. TryCall("SetUnit(player), SetEnabled(true), UpdateAllAuras()", function(frame)
 		frame:SetUnit("player")
 		frame:SetEnabled(true)
@@ -624,6 +719,7 @@ local function ProbeAuraFrames()
 	if okSlot and not ns.IsSecret(slotFrame) and type(slotFrame) == "table" then
 		Emit("  " .. ReadBack("slot frame IsShown (with a buff on you it should be yes)", slotFrame.IsShown, slotFrame))
 	end
+	ReportProbeGroup(container)
 	pcall(container.SetEnabled, container, false)
 end
 
