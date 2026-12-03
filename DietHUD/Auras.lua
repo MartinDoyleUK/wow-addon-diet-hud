@@ -23,19 +23,20 @@ local AURA_CONTAINER_TEMPLATE = "CustomAuraContainerTemplate"
 local GROUP_KEY = "DietHUDKeyAuras"
 
 -- Geometry, in UI units on a side's canvas: x in from the canvas's outer
--- edge, y down from its top. The power arc's outer edge runs from x 76 at the
--- top icon to x 50 at the sixth, so the column sits where it just clears the
--- arc at the bottom, which leaves a gap beside the top icons.
-local COLUMN_X = 38 -- the column's centre line
-local FIRST_ICON_Y = 16 -- the top icon's centre: level with the top of the power arc
-local ICON_PITCH = 28 -- centre to centre, down the column
+-- edge, y down from its top. The power arc's outer edge runs from x 75 at the
+-- top icon out to x 50 at mid-height, which the sixth icon reaches, so the
+-- column sits where it just clears the arc there. That leaves a gap beside
+-- the top icons.
+local COLUMN_X = 27 -- the column's centre line
+local FIRST_ICON_Y = 21 -- the top icon's centre: its ring is level with the top of the power arc
+local ICON_PITCH = 41 -- centre to centre, down the column
 local MAX_ICONS = 6
 
 -- The round icon is built from the combo pip art: pip_fill's disc is the mask
 -- (and the cooldown swipe), pip_empty's ring is the border. In a square of
 -- ICON_SQUARE units the disc is 46/64 of the width and the ring 56/64.
-local ICON_SQUARE = 30
-local ICON_ART_SIZE = 22 -- the spell icon itself; a little larger than the disc it is cut to
+local ICON_SQUARE = 44 -- so the icon's disc is about 32 units across and its ring 38
+local ICON_ART_SIZE = 33 -- the spell icon itself; a little larger than the disc it is cut to
 local ICON_CROP = 0.08 -- trims the square border most spell icons carry
 local SWIPE_ALPHA = 0.65
 
