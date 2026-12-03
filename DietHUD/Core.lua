@@ -29,6 +29,7 @@ end
 -- Errors: log each distinct error to chat once, count repeats -------------
 
 local MAX_STORED_ERRORS = 50
+local MAX_STORED_DIAG_RUNS = 6 -- kept across reloads; older runs are dropped
 
 local errorCounts = {} -- key -> number of times seen this session
 local errorOrder = {} -- keys in first-seen order
@@ -108,9 +109,21 @@ loader:SetScript("OnEvent", function(self, _, loadedName)
 	end
 	self:UnregisterEvent("ADDON_LOADED")
 	DietHUDDB = DietHUDDB or {}
-	-- Errors and diagnostics are per session; start each login clean.
+	-- Saved results must outlive more than one reload: the file is rewritten
+	-- on every reload and logout, so wiping these on load loses a diag run
+	-- the moment the interface loads twice before the file is read.
+	-- Diag runs are kept, newest last, up to MAX_STORED_DIAG_RUNS. Errors
+	-- start clean each session, with the last session that had any kept
+	-- beside them.
+	local diagRuns = type(DietHUDDB.diag) == "table" and DietHUDDB.diag or {}
+	while #diagRuns > MAX_STORED_DIAG_RUNS do
+		table.remove(diagRuns, 1)
+	end
+	DietHUDDB.diag = diagRuns
+	if type(DietHUDDB.errors) == "table" and #DietHUDDB.errors > 0 then
+		DietHUDDB.previousErrors = DietHUDDB.errors
+	end
 	DietHUDDB.errors = {}
-	DietHUDDB.diag = {}
 end)
 
 -- Slash command ---------------------------------------------------------------

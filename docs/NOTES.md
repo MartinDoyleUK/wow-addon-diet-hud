@@ -115,3 +115,12 @@ Durable things learned while building DietHUD. Newest last.
 
 - **Confirmed in game:** the smooth no-target slices (angled edge, no seam lines seen), the combo row under the character, the heal prediction and the target cast bar. Every feature built so far is now confirmed.
 - **Target name** on the target side's third text line (the line the player side uses for druid mana). `UnitName`, `UnitIsPlayer`, `UnitClass` and `UnitReaction` are plain for the target (diag), so the colour logic compares them after `ns.IsSecret`; a secret would fall back to the plain text colour. When the power text is hidden (dead, or an NPC using rage) the name moves up to the second line, under the health text.
+
+## 2026-12-03: coloured combo points; aura groundwork
+
+- **Combo pips are coloured by position:** red for points one to three, yellow for four, green for five, in the health ramp's colours.
+- **Why auras need the engine's own frames.** Forever-aware addons (EnhanceQoL) treat aura data as unreadable whenever `C_Secrets.ShouldAurasBeSecret()` is true, and show auras through an `AuraContainer` frame from the load-on-demand `Blizzard_AuraContainer` addon instead: the engine fills it, so no aura data passes through Lua.
+  - A container takes `SetUnit`, and `AddAuraSlot(key, filterString, options)` returns one aura button per slot. `options.initializeFrame(button)` lets the addon place that button anywhere, which is what icons along the arcs need. `SetAuraSlotCandidateFilters(key, { includeSpellIDs = {...} })` narrows a slot to chosen spells.
+  - The button draws into regions the addon supplies: `SetIcon(texture)`, `SetDurationCooldown(cooldown)`, `SetDurationText(fontString)`, `SetApplicationCount(fontString)`. The icon is therefore the addon's own texture, so it can carry a circular mask.
+  - All of that is read from EnhanceQoL's code, not yet seen working here. `/diethud diag` now probes each step (and whether spell names resolve to IDs through `C_Spell.GetSpellInfo`), out of combat and in it.
+- **Saved diag runs used to vanish on a second reload.** `DietHUDDB.diag` and `.errors` were emptied on every load, and the SavedVariables file is rewritten on every reload and logout, so a run survived on disk only until the interface loaded once more. Diag runs are now kept across loads (newest six), and the last session's errors move to `previousErrors`.
