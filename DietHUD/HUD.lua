@@ -59,6 +59,10 @@ local TEXT_DESCENT = 4 -- baseline to the bottom of the text, roughly 0.2 em
 local ALPHA_IN_COMBAT = 1.0
 local ALPHA_WITH_TARGET = 0.8
 local ALPHA_IDLE = 0.2 -- out of combat with no target
+-- ... unless you are recovering: health, power or mana changed in the last
+-- few seconds (see NotePlayerChange).
+local ALPHA_IDLE_RECOVERING = 0.5
+local RECOVERY_LINGER = 6 -- seconds without a change before the HUD settles back
 
 -- The bar graphics (tracks, fills, sheens, outlines) sit at 90% of the side's
 -- opacity; the text stays at the side's full opacity.
@@ -618,6 +622,7 @@ local comboPips = CreateComboPips()
 -- Updates ---------------------------------------------------------------------------
 
 local inCombat = false
+local recovering = false -- the player's health, power or mana changed recently
 
 local function UpdateAlpha()
 	local alpha = ALPHA_IDLE
@@ -625,10 +630,48 @@ local function UpdateAlpha()
 		alpha = ALPHA_IN_COMBAT
 	elseif UnitExists("target") then
 		alpha = ALPHA_WITH_TARGET
+	elseif recovering then
+		alpha = ALPHA_IDLE_RECOVERING
 	end
 	leftSide:SetAlpha(alpha)
 	rightSide:SetAlpha(alpha)
 	comboPips:SetAlpha(inCombat and COMBO_ALPHA_IN_COMBAT or COMBO_ALPHA_OUT_OF_COMBAT)
+end
+
+-- "Recovering" stands in for "one of your bars is below full", which the
+-- addon cannot test: the values are secret, so Lua can neither compare them
+-- with their maximum nor combine several of them. What it can see is that a
+-- value changed. Out of combat a bar below full keeps regenerating, so it
+-- keeps changing, and a full bar (or a rage bar that has drained) stops. So
+-- the HUD counts as recovering from a change until RECOVERY_LINGER seconds
+-- pass without one. The linger also covers the pause in mana regeneration
+-- after a cast.
+local recoveringUntil = 0
+local recoveryTimerPending = false
+
+local function CheckRecovery()
+	recoveryTimerPending = false
+	local remaining = recoveringUntil - GetTime()
+	if remaining > 0 then
+		recoveryTimerPending = true
+		C_Timer.After(remaining + 0.05, function()
+			ns.Safe("recovery timer", CheckRecovery)
+		end)
+	elseif recovering then
+		recovering = false
+		UpdateAlpha()
+	end
+end
+
+local function NotePlayerChange()
+	recoveringUntil = GetTime() + RECOVERY_LINGER
+	if not recovering then
+		recovering = true
+		UpdateAlpha()
+	end
+	if not recoveryTimerPending then
+		CheckRecovery()
+	end
 end
 
 -- The target's power text is hidden when it is dead, or when it is an NPC
@@ -905,6 +948,9 @@ end
 
 -- Events ----------------------------------------------------------------------------
 
+-- A change in one of the player's own values (see NotePlayerChange).
+local PLAYER_CHANGE_EVENTS = { UNIT_HEALTH = true, UNIT_POWER_FREQUENT = true }
+
 local UNIT_EVENTS = {
 	UNIT_HEALTH = UpdateHealth,
 	UNIT_MAXHEALTH = UpdateHealth,
@@ -997,6 +1043,9 @@ eventFrame:SetScript("OnEvent", function(_, event, unit)
 	if unitHandler then
 		if widgetsByUnit[unit] then
 			ns.Safe(event, unitHandler, unit)
+		end
+		if unit == "player" and PLAYER_CHANGE_EVENTS[event] then
+			ns.Safe("recovery", NotePlayerChange)
 		end
 		return
 	end
