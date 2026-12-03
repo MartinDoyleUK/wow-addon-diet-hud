@@ -112,6 +112,7 @@ local CAST_COLOUR = Hex("F5C542")
 local CHANNEL_COLOUR = Hex("5FD3A8")
 local HEAL_COLOUR = Hex("B8FFC8")
 local HEAL_ALPHA = 0.6 -- of the bar graphics' opacity
+local HEAL_EDGE_GAP = 0.5 -- units between the health fill's angled edge and the start of the heal
 
 -- Bar colour and text colour per power token.
 local POWER_COLOURS = {
@@ -394,7 +395,8 @@ end
 --          (EnhanceQoL's Forever unit frames anchor and clip the same way);
 --   art:   the health fill art placed exactly over the bar, so the clip shows
 --          the part of the arc between the two.
--- The heal's bottom is cut flat at the edge, even while the angled edge shows.
+-- Both its ends are cut flat. The player's side normally uses the angled
+-- overlay further down instead, and falls back to this one.
 local INVISIBLE_BAR_TEXTURE = "Interface\\Buttons\\WHITE8X8"
 
 local function CreateInvisibleBar(side)
@@ -434,6 +436,115 @@ local function CreateHealPrediction(side, bar)
 	heal.art:SetAlpha(BAR_ALPHA * HEAL_ALPHA)
 	heal.clip:Hide()
 	return heal
+end
+
+-- Angled incoming heals (the player's side). The flat overlay above is cut
+-- square at both ends; this one starts on the health fill's angled edge and
+-- ends on an angled edge of its own. Like the health fill it is one StatusBar
+-- per wedge slice, with the slice's slanted mask riding the top of its fill.
+--
+-- A slice's fill must stop at (health + heals), which Lua cannot add: both are
+-- secret. So each slice is fed the heals alone, and its range is moved
+-- instead: slice k fills as the heals go from (k's low value - health) to
+-- (k's high value - health). Those two bounds come from the engine, by
+-- evaluating a straight-line curve against the health percentage:
+-- maxHealth * (bound - percent). That needs the maximum health as a plain
+-- number, which holds for the player and not for the target, so the target's
+-- side keeps the flat overlay.
+--
+-- The bottom end: a second, inverse mask on each slice (clear below the
+-- health's angled edge, solid above it), riding an invisible StatusBar that
+-- is fed the health like the health fill's own slices.
+local function LinearCurve(atZero, atOne)
+	local curve = C_CurveUtil.CreateCurve()
+	curve:SetType(Enum.LuaCurveType.Linear)
+	curve:AddPoint(0, atZero)
+	curve:AddPoint(1, atOne)
+	return curve
+end
+
+local function AngledHealSupported()
+	return C_CurveUtil and C_CurveUtil.CreateCurve and Enum and Enum.LuaCurveType
+		and Enum.LuaCurveType.Linear ~= nil and UnitHealthPercent and percentScale and true or false
+end
+
+local function CreateAngledHeal(side, sideName, slices)
+	local heal = { slices = slices, fills = {}, edges = {}, lowCurves = {}, highCurves = {} }
+	local halfMask = ns.sliceMaskHeight / 2
+	for index, slice in ipairs(slices) do
+		local edge = CreateInvisibleBar(side)
+		edge:SetPoint("TOPLEFT", side, "TOPLEFT", 0, -slice.top)
+		edge:SetPoint("BOTTOMRIGHT", side, "TOPRIGHT", 0, -slice.bottom)
+		edge:SetMinMaxValues(slice.low * 100, slice.high * 100)
+		local edgeTexture = edge:GetStatusBarTexture()
+
+		local suffix = ("_%s_smooth_slice%02d"):format(sideName, index)
+		local fill = CreateStatusBar(side, 2, TEXTURE_PATH .. "health_fill" .. suffix)
+		fill:SetPoint("TOPLEFT", side, "TOPLEFT", 0, -slice.top)
+		fill:SetPoint("BOTTOMRIGHT", side, "TOPRIGHT", 0, -slice.bottom)
+		fill:SetStatusBarColor(unpack(HEAL_COLOUR))
+		fill:SetAlpha(BAR_ALPHA * HEAL_ALPHA)
+		local fillTexture = fill:GetStatusBarTexture()
+
+		local topMask = fill:CreateMaskTexture()
+		topMask:SetTexture(TEXTURE_PATH .. "health_mask" .. suffix, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+		topMask:SetPoint("TOPLEFT", fillTexture, "TOPLEFT")
+		topMask:SetPoint("TOPRIGHT", fillTexture, "TOPRIGHT")
+		topMask:SetHeight(ns.sliceMaskHeight)
+		fillTexture:AddMaskTexture(topMask)
+
+		-- The inverse mask's edge is across its middle, so it covers the
+		-- slice's rows wherever the health edge is within the slice. It sits
+		-- a touch above the health edge: with no heal coming, the two masks
+		-- would otherwise share soft edge pixels and leave a faint line.
+		local bottomMask = fill:CreateMaskTexture()
+		bottomMask:SetTexture(TEXTURE_PATH .. ("health_mask_%s_inverse_slice%02d"):format(sideName, index),
+			"CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+		bottomMask:SetPoint("TOPLEFT", edgeTexture, "TOPLEFT", 0, halfMask + HEAL_EDGE_GAP)
+		bottomMask:SetPoint("TOPRIGHT", edgeTexture, "TOPRIGHT", 0, halfMask + HEAL_EDGE_GAP)
+		bottomMask:SetHeight(ns.sliceMaskHeight)
+		fillTexture:AddMaskTexture(bottomMask)
+
+		fill:Hide()
+		heal.fills[index] = fill
+		heal.edges[index] = edge
+	end
+	return heal
+end
+
+local function SetAngledHealShown(heal, shown)
+	if heal.shown == shown then
+		return
+	end
+	heal.shown = shown
+	for _, fill in ipairs(heal.fills) do
+		fill:SetShown(shown)
+	end
+end
+
+-- False when it cannot run (the maximum health is not a plain number), so the
+-- caller can fall back to the flat overlay.
+local function UpdateAngledHeal(unit, heal, incoming)
+	local maxHealth = UnitHealthMax(unit)
+	if ns.IsSecret(maxHealth) or type(maxHealth) ~= "number" or maxHealth <= 0 then
+		return false
+	end
+	if heal.curveMaxHealth ~= maxHealth then
+		heal.curveMaxHealth = maxHealth
+		for index, slice in ipairs(heal.slices) do
+			heal.lowCurves[index] = LinearCurve(maxHealth * slice.low, maxHealth * (slice.low - 1))
+			heal.highCurves[index] = LinearCurve(maxHealth * slice.high, maxHealth * (slice.high - 1))
+		end
+	end
+	local percent = UnitHealthPercent(unit, true, percentScale)
+	for index, fill in ipairs(heal.fills) do
+		heal.edges[index]:SetValue(percent)
+		fill:SetMinMaxValues(
+			UnitHealthPercent(unit, true, heal.lowCurves[index]),
+			UnitHealthPercent(unit, true, heal.highCurves[index]))
+		fill:SetValue(incoming)
+	end
+	return true
 end
 
 -- Puts a text on one of the text lines (TEXT_BASELINES_Y) under its side.
@@ -486,6 +597,10 @@ local function CreateUnitWidgets(side, sideName, isPlayer)
 	widgets.castOuter = CreateBar(side, sideName, "cast_outer", { outline = true })
 	SetBarShown(widgets.castOuter, false)
 	widgets.heal = CreateHealPrediction(side, widgets.health)
+	local healSlices = isPlayer and AngledHealSupported() and SlicesFor("health", "smoothSlices")
+	if healSlices then
+		widgets.angledHeal = CreateAngledHeal(side, sideName, healSlices)
+	end
 	return widgets
 end
 
@@ -556,11 +671,25 @@ end
 -- give nil); a secret is passed straight to the bar, which shows nothing
 -- for zero.
 local function UpdateHealPrediction(unit)
-	local heal = widgetsByUnit[unit].heal
+	local widgets = widgetsByUnit[unit]
+	local heal, angledHeal = widgets.heal, widgets.angledHeal
 	local incoming = IncomingHeals(unit)
 	if IsPlainTrue(UnitIsDeadOrGhost(unit)) or not IsPresent(incoming) then
 		heal.clip:Hide()
+		if angledHeal then
+			SetAngledHealShown(angledHeal, false)
+		end
 		return
+	end
+	if angledHeal then
+		-- The angled overlay where it can run (see CreateAngledHeal), the
+		-- flat one otherwise.
+		local angled = UpdateAngledHeal(unit, angledHeal, incoming)
+		SetAngledHealShown(angledHeal, angled)
+		if angled then
+			heal.clip:Hide()
+			return
+		end
 	end
 	local maxHealth = UnitHealthMax(unit)
 	heal.edge:SetMinMaxValues(0, maxHealth)
