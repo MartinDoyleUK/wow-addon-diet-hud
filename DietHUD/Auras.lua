@@ -59,6 +59,13 @@ local SIDES = {
 				names = { "Regrowth" },
 				ids = { 8936, 8938, 8939, 8940, 8941, 9750, 9856, 9857, 9858 },
 			},
+			-- The long-running buffs sit below the short ones.
+			{
+				key = "MarkOfTheWild",
+				names = { "Mark of the Wild", "Gift of the Wild" },
+				ids = { 1126, 5232, 6756, 5234, 8907, 9884, 9885, 21849, 21850 },
+			},
+			{ key = "Thorns", names = { "Thorns" }, ids = { 467, 782, 1075, 8914, 9756, 9910 } },
 		},
 	},
 	right = {
