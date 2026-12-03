@@ -10,7 +10,7 @@ The look comes from a Claude Design layer pack, `docs/DietHUD_layers_v2.zip` (it
 - **Power colour follows power type**, so a druid's arc and power text change with each form.
 - Each arc has a dim track, a tinted fill, an additive sheen that covers only the filled part, and an outline. (The pack's 25/50/75% ticks are removed: they clashed with the dividers of the angled-edge slices.)
 - **Text** under each side in Barlow Condensed SemiBold: health as `1710 (100%)` (or `DEAD`), power as a number in a lighter power colour, and druid mana on a third line in a form. The target's power text is hidden when it is dead or an NPC using rage. The target's **name** shows below its values (under the health text when there is no power text), in its class colour (players) or by reaction (hostile red, neutral yellow, friendly green), grey when dead.
-- **Combo points:** a row of five pips in the middle of the screen, between the two sides and just under your character, while you use energy (Cat form, rogues). 90% opacity in combat, 10% out of it.
+- **Combo points:** a row of five pips in the middle of the screen, between the two sides and just under your character, while you use energy (Cat form, rogues): red for the first three points, yellow for the fourth, green for the fifth. 90% opacity in combat, 10% out of it.
 - **Incoming heals** show on each health arc (yours and a friendly target's) as a paler extension of the fill above its edge.
 - **Angled fill edges** on the health, power and mana arcs (both sides): each fill's moving edge follows the arc's angle instead of being cut flat. **While you have a target,** faint dividers also split each fill into 16 segments; with no target there are no dividers.
 - **Cast bars:** yours is a thin arc just inside the mana arc while that shows (Bear and Cat), otherwise in the mana arc's place; the target's sits just inside its health arc. Gold for casts, which fill up; teal for channels, which drain. Shown only while casting.
@@ -54,7 +54,7 @@ On this client `/reload` is enough, even for a brand-new addon folder: DietHUD (
 
 | Command | Does |
 | --- | --- |
-| `/diethud diag` | Reports which unit APIs return secrets, whether widgets accept them, and which colour-curve APIs exist. Never prints a secret value. Run out of combat, it reruns itself 1.5 s after you next enter combat. Each run is saved to `DietHUDDB.diag`. |
+| `/diethud diag` | Reports which unit APIs return secrets, whether widgets accept them, and which colour-curve APIs exist. Also reports what aura data is readable and whether the engine's own aura frames can be created and placed (groundwork for buffs and debuffs). Never prints a secret value. Run out of combat, it reruns itself 1.5 s after you next enter combat. Each run is saved to `DietHUDDB.diag`. |
 | `/diethud errors` | Lists this session's errors with repeat counts. Each distinct error is printed to chat once only; its first stack is saved to `DietHUDDB.errors`. |
 
 Saved runs are in `WTF\Account\<account>\SavedVariables\DietHUD.lua` after logging out or `/reload`.

@@ -5,6 +5,10 @@
 --      formatters accept a secret, and what they give back;
 --   3. which colour-curve and secret-helper APIs exist, and whether a colour
 --      curve result can colour a bar.
+--   4. what aura data Lua may read, whether spell names resolve to spell IDs,
+--      and whether the engine's own aura frames can be created, placed and
+--      given the addon's own icon, mask and cooldown. Aura names and spell IDs
+--      are listed only where the client hands them over as plain values.
 -- Run out of combat, it reruns itself shortly after you next enter combat.
 -- Every run is also saved to DietHUDDB.diag, readable from SavedVariables
 -- after logging out.
@@ -370,6 +374,259 @@ local function ProbeCurves()
 	end)))
 end
 
+-- Auras ---------------------------------------------------------------------------
+-- Groundwork for showing buffs and debuffs. Reports what aura data Lua may
+-- read, whether spell names resolve to spell IDs, and whether the engine's own
+-- aura frames (which show an aura without Lua reading it) can be created,
+-- placed by the addon and given the addon's own icon texture, mask and
+-- cooldown.
+
+local AURA_CONTAINER_ADDON = "Blizzard_AuraContainer"
+local AURA_CONTAINER_TEMPLATE = "CustomAuraContainerTemplate"
+local AURA_FILTERS = { "HELPFUL", "HARMFUL", "HARMFUL|PLAYER" }
+local AURA_FIELDS = {
+	"name", "spellId", "icon", "duration", "expirationTime", "applications",
+	"sourceUnit", "isFromPlayerOrPlayerPet", "auraInstanceID",
+}
+local MAX_AURAS_LISTED = 12
+-- Looked up by name, to see whether names resolve to the spell IDs an aura
+-- filter needs (so the auras to show need not be listed rank by rank).
+local SPELL_NAMES = {
+	"Rake", "Rip", "Faerie Fire", "Faerie Fire (Feral)", "Demoralizing Roar", "Moonfire",
+	"Tiger's Fury", "Rejuvenation", "Regrowth", "Bash", "Pounce", "Entangling Roots",
+}
+local CONTAINER_KEYWORDS = { "aura", "slot", "group", "layout", "unit", "enabled", "enchant" }
+local BUTTON_KEYWORDS = {
+	"aura", "icon", "cooldown", "duration", "count", "dispel", "mask", "tooltip", "anim", "cancel",
+}
+local CIRCLE_MASK_TEXTURE = "Interface\\CharacterFrame\\TempPortraitAlphaMask"
+
+local function DescribeResult(ok, value)
+	if not ok then
+		return "error (" .. ShortError(value) .. ")"
+	end
+	return Describe(value)
+end
+
+-- Methods whose name contains one of the keywords, from the widget's own
+-- table (mixins) and its metatable (the widget type).
+local function WidgetMethodNames(widget, keywords)
+	local function Matches(name, value)
+		if type(value) ~= "function" then
+			return false
+		end
+		local lower = name:lower()
+		for _, keyword in ipairs(keywords) do
+			if lower:find(keyword, 1, true) then
+				return true
+			end
+		end
+		return false
+	end
+	local seen, names = {}, {}
+	local meta = getmetatable(widget)
+	for _, source in ipairs({ widget, meta and meta.__index }) do
+		for _, name in ipairs(SortedKeys(source, Matches)) do
+			if not seen[name] then
+				seen[name] = true
+				names[#names + 1] = name
+			end
+		end
+	end
+	table.sort(names)
+	return names
+end
+
+-- One aura's fields as words, plus "name=spellId" when both are plain.
+local function DescribeAura(aura)
+	local fields = {}
+	for _, field in ipairs(AURA_FIELDS) do
+		fields[#fields + 1] = field .. " " .. Describe(aura[field])
+	end
+	local listing
+	if not ns.IsSecret(aura.name) and not ns.IsSecret(aura.spellId) and aura.name ~= nil then
+		listing = tostring(aura.name) .. "=" .. tostring(aura.spellId)
+	end
+	return table.concat(fields, ", "), listing
+end
+
+-- Takes pcall(C_UnitAuras.GetAuraSlots, unit, filter): ok, continuation
+-- token, then one slot number per aura.
+local function DescribeAuraSlots(unit, ok, token, ...)
+	if not ok then
+		return "error (" .. ShortError(token) .. ")"
+	end
+	local count = select("#", ...)
+	if count == 0 then
+		return "no auras"
+	end
+	local firstFields
+	local listed = {}
+	for index = 1, count do
+		local slot = select(index, ...)
+		local okData, aura = pcall(C_UnitAuras.GetAuraDataBySlot, unit, slot)
+		if okData and not ns.IsSecret(aura) and type(aura) == "table" then
+			local okDescribe, fields, listing = pcall(DescribeAura, aura)
+			if okDescribe then
+				firstFields = firstFields or fields
+				if listing and #listed < MAX_AURAS_LISTED then
+					listed[#listed + 1] = listing
+				end
+			else
+				firstFields = firstFields or ("reading its fields errors (" .. ShortError(fields) .. ")")
+			end
+		elseif not firstFields then
+			firstFields = okData and ("aura data " .. Describe(aura)) or ("GetAuraDataBySlot errors (" .. ShortError(aura) .. ")")
+		end
+	end
+	local text = count .. " aura(s); first: " .. (firstFields or "unreadable")
+	if #listed > 0 then
+		text = text .. "; readable: " .. table.concat(listed, ", ")
+	end
+	return text
+end
+
+local function ProbeAuraData()
+	if type(C_Secrets) == "table" then
+		Emit("  C_Secrets: " .. ListNames(SortedKeys(C_Secrets)))
+		if type(C_Secrets.ShouldAurasBeSecret) == "function" then
+			Emit("  C_Secrets.ShouldAurasBeSecret(): " .. DescribeResult(pcall(C_Secrets.ShouldAurasBeSecret)))
+		end
+	end
+	if type(C_UnitAuras) ~= "table" then
+		Emit("  C_UnitAuras: MISSING")
+		return
+	end
+	Emit("  C_UnitAuras: " .. ListNames(SortedKeys(C_UnitAuras)))
+	if not (C_UnitAuras.GetAuraSlots and C_UnitAuras.GetAuraDataBySlot) then
+		Emit("  GetAuraSlots / GetAuraDataBySlot: MISSING")
+		return
+	end
+	for _, unit in ipairs(UNITS) do
+		if unit == "player" or UnitExists(unit) then
+			for _, filter in ipairs(AURA_FILTERS) do
+				Emit("  " .. unit .. " " .. filter .. ": "
+					.. DescribeAuraSlots(unit, pcall(C_UnitAuras.GetAuraSlots, unit, filter)))
+			end
+		end
+	end
+end
+
+local function ProbeSpellNames()
+	local getSpellInfo = C_Spell and C_Spell.GetSpellInfo
+	if type(getSpellInfo) ~= "function" then
+		Emit("  spell IDs by name: C_Spell.GetSpellInfo MISSING")
+		return
+	end
+	local parts = {}
+	for _, name in ipairs(SPELL_NAMES) do
+		local ok, info = pcall(getSpellInfo, name)
+		local result
+		if not ok then
+			result = "error"
+		elseif ns.IsSecret(info) then
+			result = "secret"
+		elseif type(info) == "table" then
+			local spellId = info.spellID
+			result = ns.IsSecret(spellId) and "secret id" or tostring(spellId)
+		else
+			result = "not known"
+		end
+		parts[#parts + 1] = name .. "=" .. result
+	end
+	Emit("  spell IDs by name: " .. table.concat(parts, ", "))
+end
+
+-- What the addon may do to an engine aura button: place it, and hand it an
+-- icon texture (masked to a circle) and a cooldown of the addon's own. The
+-- engine may call this later than AddAuraSlot returns, so it reports itself.
+local function ProbeAuraButton(button)
+	Emit("    aura button methods: " .. ListNames(WidgetMethodNames(button, BUTTON_KEYWORDS)))
+	Emit("    " .. TryCall("place it (ClearAllPoints, SetPoint, SetSize)", function(frame)
+		frame:ClearAllPoints()
+		frame:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
+		frame:SetSize(24, 24)
+	end, button))
+	local icon = button:CreateTexture(nil, "ARTWORK")
+	icon:SetAllPoints(button)
+	Emit("    " .. TryCall("SetIcon(our texture)", button.SetIcon, button, icon))
+	Emit("    " .. TryCall("circular mask on our icon texture", function(texture)
+		local mask = button:CreateMaskTexture()
+		mask:SetTexture(CIRCLE_MASK_TEXTURE, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+		mask:SetAllPoints(texture)
+		texture:AddMaskTexture(mask)
+	end, icon))
+	local okCooldown, cooldown = pcall(CreateFrame, "Cooldown", nil, button, "CooldownFrameTemplate")
+	if not okCooldown then
+		Emit("    Cooldown frame: REJECTED (" .. ShortError(cooldown) .. ")")
+		return
+	end
+	cooldown:SetAllPoints(button)
+	Emit("    " .. TryCall("SetDurationCooldown(our cooldown)", button.SetDurationCooldown, button, cooldown)
+		.. "; cooldown circular edge " .. (type(cooldown.SetUseCircularEdge) == "function" and "present" or "MISSING")
+		.. "; swipe texture " .. (type(cooldown.SetSwipeTexture) == "function" and "present" or "MISSING"))
+end
+
+local auraProbeContainer -- created once; frames cannot be destroyed
+local auraProbeSlotCount = 0
+
+local function ProbeAuraFrames()
+	local isLoaded = C_AddOns and C_AddOns.IsAddOnLoaded
+	if type(isLoaded) == "function" then
+		local loadedNow = isLoaded(AURA_CONTAINER_ADDON)
+		if loadedNow ~= true and not InCombatLockdown() and type(C_AddOns.LoadAddOn) == "function" then
+			local okLoad = pcall(C_AddOns.LoadAddOn, AURA_CONTAINER_ADDON)
+			Emit("  " .. AURA_CONTAINER_ADDON .. ": not loaded; loading on demand "
+				.. (okLoad and "ran" or "errored") .. ", now loaded: " .. Describe(isLoaded(AURA_CONTAINER_ADDON)))
+		else
+			Emit("  " .. AURA_CONTAINER_ADDON .. ": loaded: " .. Describe(loadedNow))
+		end
+	end
+
+	if not auraProbeContainer then
+		local okCreate, container = pcall(CreateFrame, "AuraContainer", nil, UIParent, AURA_CONTAINER_TEMPLATE)
+		if not okCreate then
+			Emit("  CreateFrame(AuraContainer): REJECTED (" .. ShortError(container) .. ")")
+			return
+		end
+		-- On screen but invisible, so the engine still updates it.
+		container:SetSize(1, 1)
+		container:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
+		container:SetAlpha(0)
+		auraProbeContainer = container
+		Emit("  CreateFrame(AuraContainer): accepted; methods: "
+			.. ListNames(WidgetMethodNames(container, CONTAINER_KEYWORDS)))
+	end
+	local container = auraProbeContainer
+
+	-- A new slot each run, so the combat rerun shows whether slots can be
+	-- added in combat.
+	auraProbeSlotCount = auraProbeSlotCount + 1
+	local slotKey = "DietHUDProbe" .. auraProbeSlotCount
+	local when = InCombatLockdown() and "in combat" or "out of combat"
+	local options = {
+		initializeFrame = function(button)
+			Emit("    initializeFrame called for " .. slotKey .. ":")
+			local okProbe, err = pcall(ProbeAuraButton, button)
+			if not okProbe then
+				Emit("    aura button probe errors (" .. ShortError(err) .. ")")
+			end
+		end,
+	}
+	local okSlot, slotFrame = pcall(container.AddAuraSlot, container, slotKey, "HELPFUL", options)
+	Emit("  AddAuraSlot(" .. slotKey .. ", HELPFUL) " .. when .. ": "
+		.. (okSlot and ("accepted, returned " .. Describe(slotFrame)) or ("REJECTED (" .. ShortError(slotFrame) .. ")")))
+	Emit("  " .. TryCall("SetUnit(player), SetEnabled(true), UpdateAllAuras()", function(frame)
+		frame:SetUnit("player")
+		frame:SetEnabled(true)
+		frame:UpdateAllAuras()
+	end, container))
+	if okSlot and not ns.IsSecret(slotFrame) and type(slotFrame) == "table" then
+		Emit("  " .. ReadBack("slot frame IsShown (with a buff on you it should be yes)", slotFrame.IsShown, slotFrame))
+	end
+	pcall(container.SetEnabled, container, false)
+end
+
 -- Runs ------------------------------------------------------------------------------
 
 local function RunNow(label)
@@ -395,6 +652,11 @@ local function RunNow(label)
 	ProbeWidgets()
 	Emit("Colour curves:")
 	ProbeCurves()
+	Emit("Auras:")
+	ProbeAuraData()
+	ProbeSpellNames()
+	Emit("Aura frames:")
+	ProbeAuraFrames()
 	Emit("|cffffff00diag done|r (saved to DietHUDDB.diag)")
 end
 

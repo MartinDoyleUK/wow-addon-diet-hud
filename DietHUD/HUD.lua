@@ -104,7 +104,9 @@ local FRIENDLY_NAME_COLOUR = Hex("45C35A")
 local MANA_TOKEN = "MANA"
 local MANA_POWER_TYPE = Enum and Enum.PowerType and Enum.PowerType.Mana or 0
 local COMBO_POINTS_POWER_TYPE = Enum and Enum.PowerType and Enum.PowerType.ComboPoints or 4
-local COMBO_PIP_COLOUR = Hex("FF8A3D")
+-- One colour per combo point, in the health ramp's red, yellow and green:
+-- red while building, yellow at four, green at five (ready to spend).
+local COMBO_PIP_COLOURS = { Hex("E2402B"), Hex("E2402B"), Hex("E2402B"), Hex("F2C431"), Hex("45C35A") }
 local CAST_COLOUR = Hex("F5C542")
 local CHANNEL_COLOUR = Hex("5FD3A8")
 local HEAL_COLOUR = Hex("B8FFC8")
@@ -369,7 +371,7 @@ local function CreateComboPips()
 		fill:SetSize(COMBO_PIP_SIZE, COMBO_PIP_SIZE)
 		fill:SetPoint("CENTER", pips, "CENTER", x, 0)
 		fill:SetStatusBarTexture(TEXTURE_PATH .. "pip_fill")
-		fill:SetStatusBarColor(unpack(COMBO_PIP_COLOUR))
+		fill:SetStatusBarColor(unpack(COMBO_PIP_COLOURS[index] or COMBO_PIP_COLOURS[#COMBO_PIP_COLOURS]))
 		fill:SetMinMaxValues(index - 1, index)
 		fill:SetValue(0)
 		pips.fills[index] = fill
