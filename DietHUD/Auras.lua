@@ -1,0 +1,320 @@
+-- DietHUD aura icons: the key buffs and debuffs as round icons along the
+-- outside of each arc, each spell in its own fixed place: short ones from the
+-- top down, standing buffs from the bottom up.
+--   left (player):  chosen buffs on you;
+--   right (target): chosen debuffs of yours on the target.
+--
+-- Lua may not read aura data while the client keeps auras secret (in combat:
+-- C_UnitAuras errors), so nothing here reads an aura. Each side has an engine
+-- AuraContainer with one aura SLOT per spell: the engine shows the slot's
+-- button while that spell's aura is up, and hides it otherwise.
+--
+-- A button can only be set up inside its initializeFrame callback; afterwards
+-- it is a forbidden object. A slot's button is placed once, there, on an
+-- anchor frame of the addon's own that sits on the arc. That is why each
+-- spell has a fixed place: icons that stack with no gaps need an aura group,
+-- which the engine lays out in a straight line and whose buttons cannot be
+-- told their place (see docs/NOTES.md, 2026-12-03).
+
+local _, ns = ...
+
+local TEXTURE_PATH = "Interface\\AddOns\\DietHUD\\Textures\\"
+local AURA_CONTAINER_ADDON = "Blizzard_AuraContainer"
+local AURA_CONTAINER_TEMPLATE = "CustomAuraContainerTemplate"
+
+-- The round icon is built from the combo pip art: pip_fill's disc is the mask
+-- (and the cooldown swipe), pip_empty's ring is the border. In a square of
+-- ICON_SQUARE units the disc is 46/64 of the width and the ring 56/64.
+local ICON_SQUARE = 50 -- so the icon's disc is about 36 units across and its ring 44
+local ICON_ART_SIZE = 38 -- the spell icon itself; a little larger than the disc it is cut to
+local ICON_CROP = 0.08 -- trims the square border most spell icons carry
+local SWIPE_ALPHA = 0.65
+
+-- The countdown on each icon, in the HUD's own font: smaller than the game's
+-- default cooldown numbers, which crowd a round icon.
+local FONT_PATH = "Interface\\AddOns\\DietHUD\\Fonts\\BarlowCondensed-SemiBold.ttf"
+local COUNTDOWN_FONT_SIZE = 17
+local COUNTDOWN_FONT_NAME = "DietHUDAuraCountdownFont"
+local countdownFont = CreateFont(COUNTDOWN_FONT_NAME)
+countdownFont:SetFont(FONT_PATH, COUNTDOWN_FONT_SIZE, "OUTLINE")
+countdownFont:SetTextColor(1, 1, 1)
+
+-- Geometry, in UI units on a side's canvas: x in from the canvas's outer
+-- edge, y down from its top (the design pack's circle, as in
+-- tools/import_design.py). Icon centres sit on a circle just outside the
+-- power arc, whose outer radius is 595: the ring's radius plus a small gap.
+local CIRCLE_CENTRE_X, CIRCLE_CENTRE_Y = 644.5, 192
+local ICON_RADIUS = 595 + 3 + ICON_SQUARE * 56 / 64 / 2
+local FIRST_ICON_ANGLE = math.rad(16) -- above the circle's centre line; the power arc ends at 18.5
+local ICON_PITCH = 46 -- centre to centre, along the arc
+
+-- Which auras to show: each side's `auras` from the top place down, and its
+-- `bottomAuras` from the bottom place up. `names` are looked up in the
+-- spellbook, so the rank you know now is always covered; `ids` list every rank
+-- (and auras that are not spellbook spells, such as procs), because an aura
+-- filter takes spell IDs only.
+local SIDES = {
+	left = {
+		unit = "player",
+		filter = "HELPFUL",
+		auras = {
+			{ key = "TigersFury", names = { "Tiger's Fury" }, ids = { 5217, 6793, 9845, 9846 } },
+			{ key = "Clearcasting", names = {}, ids = { 16870 } }, -- the Omen of Clarity proc
+			{
+				key = "Rejuvenation",
+				names = { "Rejuvenation" },
+				ids = { 774, 1058, 1430, 2090, 2091, 3627, 8910, 9839, 9840, 9841, 25299 },
+			},
+			{
+				key = "Regrowth",
+				names = { "Regrowth" },
+				ids = { 8936, 8938, 8939, 8940, 8941, 9750, 9856, 9857, 9858 },
+			},
+		},
+		-- The standing buffs, out of the way at the bottom: a gap there means
+		-- one has dropped.
+		bottomAuras = {
+			{
+				key = "MarkOfTheWild",
+				names = { "Mark of the Wild", "Gift of the Wild" },
+				ids = { 1126, 5232, 6756, 5234, 8907, 9884, 9885, 21849, 21850 },
+			},
+			{ key = "Thorns", names = { "Thorns" }, ids = { 467, 782, 1075, 8914, 9756, 9910 } },
+		},
+	},
+	right = {
+		unit = "target",
+		filter = "HARMFUL|PLAYER",
+		auras = {
+			{ key = "Rake", names = { "Rake" }, ids = { 1822, 1823, 1824, 9904 } },
+			{ key = "Rip", names = { "Rip" }, ids = { 1079, 9492, 9493, 9752, 9894, 9896 } },
+			{
+				key = "FaerieFire",
+				names = { "Faerie Fire", "Faerie Fire (Feral)" },
+				ids = { 770, 778, 9749, 9907, 16857, 17390, 17391, 17392 },
+			},
+			{ key = "DemoralizingRoar", names = { "Demoralizing Roar" }, ids = { 99, 1735, 9490, 9747, 9898 } },
+			{
+				key = "Moonfire",
+				names = { "Moonfire" },
+				ids = { 8921, 8924, 8925, 8926, 8927, 8928, 8929, 9833, 9834, 9835 },
+			},
+			{ key = "Pounce", names = { "Pounce" }, ids = { 9005, 9823, 9827, 9007, 9824, 9826 } }, -- stun and bleed
+		},
+	},
+}
+
+-- Geometry ----------------------------------------------------------------------
+
+-- Canvas position (x in from the outer edge, y down from the top) of the
+-- icon in place `index`: counted from the top down, or (the arc is the same
+-- top and bottom) from the bottom up.
+local function IconPosition(index, fromBottom)
+	local angle = FIRST_ICON_ANGLE - (index - 1) * ICON_PITCH / ICON_RADIUS
+	if fromBottom then
+		angle = -angle
+	end
+	return CIRCLE_CENTRE_X - ICON_RADIUS * math.cos(angle), CIRCLE_CENTRE_Y - ICON_RADIUS * math.sin(angle)
+end
+
+-- Calls visit(aura, index, fromBottom) for every aura of a side.
+local function ForEachAura(spec, visit)
+	for index, aura in ipairs(spec.auras) do
+		visit(aura, index, false)
+	end
+	for index, aura in ipairs(spec.bottomAuras or {}) do
+		visit(aura, index, true)
+	end
+end
+
+-- Spell IDs ---------------------------------------------------------------------
+
+local function SpellIdSet(aura)
+	local ids = {}
+	for _, id in ipairs(aura.ids) do
+		ids[id] = true
+	end
+	local getSpellInfo = C_Spell and C_Spell.GetSpellInfo
+	if type(getSpellInfo) == "function" then
+		for _, name in ipairs(aura.names) do
+			local ok, info = pcall(getSpellInfo, name)
+			if ok and not ns.IsSecret(info) and type(info) == "table" then
+				local id = info.spellID
+				if not ns.IsSecret(id) and type(id) == "number" then
+					ids[id] = true
+				end
+			end
+		end
+	end
+	return ids
+end
+
+local function SameSet(a, b)
+	for key in pairs(a) do
+		if not b[key] then
+			return false
+		end
+	end
+	for key in pairs(b) do
+		if not a[key] then
+			return false
+		end
+	end
+	return true
+end
+
+-- Buttons -----------------------------------------------------------------------
+
+-- Everything a button will ever need, done in its one setup window: its
+-- place (on `anchor`), a round icon with a ring, and a round sweep for the
+-- time left.
+local function InitialiseButton(button, anchor)
+	button:ClearAllPoints()
+	button:SetAllPoints(anchor)
+	button:EnableMouse(false) -- the HUD is click-through
+
+	local icon = button:CreateTexture(nil, "ARTWORK")
+	icon:SetSize(ICON_ART_SIZE, ICON_ART_SIZE)
+	icon:SetPoint("CENTER", button, "CENTER")
+	icon:SetTexCoord(ICON_CROP, 1 - ICON_CROP, ICON_CROP, 1 - ICON_CROP)
+	local mask = button:CreateMaskTexture()
+	mask:SetTexture(TEXTURE_PATH .. "pip_fill", "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+	mask:SetAllPoints(button)
+	icon:AddMaskTexture(mask)
+	button:SetIcon(icon)
+
+	local ring = button:CreateTexture(nil, "OVERLAY")
+	ring:SetTexture(TEXTURE_PATH .. "pip_empty")
+	ring:SetAllPoints(button)
+
+	local cooldown = CreateFrame("Cooldown", nil, button, "CooldownFrameTemplate")
+	cooldown:SetAllPoints(button)
+	cooldown:SetSwipeTexture(TEXTURE_PATH .. "pip_fill")
+	cooldown:SetSwipeColor(0, 0, 0, SWIPE_ALPHA)
+	cooldown:SetDrawEdge(false)
+	cooldown:SetDrawBling(false)
+	cooldown:SetReverse(true)
+	if cooldown.SetUseCircularEdge then
+		cooldown:SetUseCircularEdge(true)
+	end
+	if cooldown.SetCountdownFont then
+		cooldown:SetCountdownFont(COUNTDOWN_FONT_NAME)
+	end
+	button:SetDurationCooldown(cooldown)
+end
+
+-- Containers --------------------------------------------------------------------
+
+local containers = {} -- sideName -> { container, ids = { [aura key] = id set } }
+local unavailableReported = false
+
+local function ReportUnavailable(reason)
+	if not unavailableReported then
+		unavailableReported = true
+		ns.Print("aura icons unavailable: " .. reason)
+	end
+end
+
+local function CreateSideAuras(sideName, spec)
+	local side = ns.sides and ns.sides[sideName]
+	if not side then
+		return
+	end
+	local okCreate, container = pcall(CreateFrame, "AuraContainer", nil, side, AURA_CONTAINER_TEMPLATE)
+	if not okCreate then
+		ReportUnavailable("this client has no aura container frames.")
+		return
+	end
+	container:SetAllPoints(side)
+	container:SetFrameLevel(side:GetFrameLevel() + 4)
+
+	-- The canvas's outer edge is the left side's left and the right side's right.
+	local corner = sideName == "left" and "TOPLEFT" or "TOPRIGHT"
+	local inwards = sideName == "left" and 1 or -1
+	local entry = { container = container, ids = {} }
+	ForEachAura(spec, function(aura, index, fromBottom)
+		local x, y = IconPosition(index, fromBottom)
+		local anchor = CreateFrame("Frame", nil, side)
+		anchor:SetSize(ICON_SQUARE, ICON_SQUARE)
+		anchor:SetPoint("CENTER", side, corner, inwards * x, -y)
+		local ids = SpellIdSet(aura)
+		entry.ids[aura.key] = ids
+		container:AddAuraSlot(aura.key, spec.filter, {
+			candidateFilters = { includeSpellIDs = ids },
+			initializeFrame = function(button)
+				ns.Safe("aura button", InitialiseButton, button, anchor)
+			end,
+		})
+	end)
+	container:SetUnit(spec.unit)
+	container:SetEnabled(true)
+	container:Show()
+	container:UpdateAllAuras()
+	containers[sideName] = entry
+end
+
+local function CreateAll()
+	if next(containers) or unavailableReported then
+		return
+	end
+	local addOns = C_AddOns
+	if addOns and addOns.IsAddOnLoaded and not addOns.IsAddOnLoaded(AURA_CONTAINER_ADDON) then
+		if InCombatLockdown() then
+			return -- loading an addon may be refused in combat; PLAYER_REGEN_ENABLED retries
+		end
+		if addOns.LoadAddOn then
+			addOns.LoadAddOn(AURA_CONTAINER_ADDON)
+		end
+	end
+	for sideName, spec in pairs(SIDES) do
+		ns.Safe("aura icons " .. sideName, CreateSideAuras, sideName, spec)
+	end
+end
+
+-- A newly learned spell or rank: refresh the IDs each slot accepts.
+local function RefreshSpellIds()
+	for sideName, entry in pairs(containers) do
+		local changed = false
+		ForEachAura(SIDES[sideName], function(aura)
+			local ids = SpellIdSet(aura)
+			if not SameSet(ids, entry.ids[aura.key]) then
+				entry.ids[aura.key] = ids
+				entry.container:SetAuraSlotCandidateFilters(aura.key, { includeSpellIDs = ids })
+				changed = true
+			end
+		end)
+		if changed then
+			entry.container:UpdateAllAuras()
+		end
+	end
+end
+
+local function RefreshTarget()
+	local entry = containers.right
+	if entry then
+		entry.container:UpdateAllAuras()
+	end
+end
+
+-- Events ------------------------------------------------------------------------
+
+local EVENTS = {
+	PLAYER_ENTERING_WORLD = CreateAll,
+	PLAYER_REGEN_ENABLED = CreateAll, -- only does anything if creation had to wait for combat to end
+	PLAYER_TARGET_CHANGED = RefreshTarget,
+	SPELLS_CHANGED = RefreshSpellIds,
+}
+
+local eventFrame = CreateFrame("Frame")
+
+local function RegisterEvent(event)
+	eventFrame:RegisterEvent(event)
+end
+
+for event in pairs(EVENTS) do
+	ns.Safe("register " .. event, RegisterEvent, event)
+end
+
+eventFrame:SetScript("OnEvent", function(_, event)
+	ns.Safe("auras " .. event, EVENTS[event])
+end)

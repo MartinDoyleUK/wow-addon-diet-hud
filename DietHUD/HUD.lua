@@ -11,7 +11,8 @@
 -- A druid in a form also gets a mana arc inside the health arc and a third
 -- text line. A player using energy gets a row of combo point pips in the
 -- middle, between the two sides, under the character. Incoming heals show on
--- each health arc as a paler extension above the fill.
+-- each health arc as a paler extension above the fill. Key buffs and debuffs
+-- show as round icons outside the arcs (Auras.lua).
 --
 -- Each side has a cast bar. The player's sits just inside the mana arc while
 -- that shows, otherwise in its place; the target's sits just inside its
@@ -491,6 +492,7 @@ end
 local leftSide = CreateSide("DietHUDLeft", "left")
 local rightSide = CreateSide("DietHUDRight", "right")
 rightSide:Hide()
+ns.sides = { left = leftSide, right = rightSide } -- for Auras.lua, which hangs its icons on them
 
 local widgetsByUnit = {
 	player = CreateUnitWidgets(leftSide, "left", true),

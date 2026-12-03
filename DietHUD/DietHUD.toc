@@ -7,4 +7,5 @@
 Core.lua
 Slices.lua
 HUD.lua
+Auras.lua
 Diag.lua
