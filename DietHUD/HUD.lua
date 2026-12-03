@@ -58,7 +58,7 @@ local TEXT_DESCENT = 4 -- baseline to the bottom of the text, roughly 0.2 em
 
 local ALPHA_IN_COMBAT = 1.0
 local ALPHA_WITH_TARGET = 0.8
-local ALPHA_IDLE = 0.4
+local ALPHA_IDLE = 0.2 -- out of combat with no target
 
 -- The bar graphics (tracks, fills, sheens, outlines) sit at 90% of the side's
 -- opacity; the text stays at the side's full opacity.
