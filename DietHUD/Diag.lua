@@ -11,7 +11,7 @@
 --      are listed only where the client hands them over as plain values.
 -- Run out of combat, it reruns itself shortly after you next enter combat.
 -- Every run is also saved to DietHUDDB.diag, readable from SavedVariables
--- after logging out.
+-- after a reload or logging out; the newest few runs are kept across reloads.
 
 local _, ns = ...
 

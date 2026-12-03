@@ -54,8 +54,8 @@ On this client `/reload` is enough, even for a brand-new addon folder: DietHUD (
 
 | Command | Does |
 | --- | --- |
-| `/diethud diag` | Reports which unit APIs return secrets, whether widgets accept them, and which colour-curve APIs exist. Also reports what aura data is readable and whether the engine's own aura frames can be created and placed (groundwork for buffs and debuffs). Never prints a secret value. Run out of combat, it reruns itself 1.5 s after you next enter combat. Each run is saved to `DietHUDDB.diag`. |
-| `/diethud errors` | Lists this session's errors with repeat counts. Each distinct error is printed to chat once only; its first stack is saved to `DietHUDDB.errors`. |
+| `/diethud diag` | Reports which unit APIs return secrets, whether widgets accept them, and which colour-curve APIs exist. Also reports what aura data is readable and whether the engine's own aura frames can be created and placed (groundwork for buffs and debuffs). Never prints a secret value. Run out of combat, it reruns itself 1.5 s after you next enter combat. Each run is saved to `DietHUDDB.diag`; the newest six are kept across reloads. |
+| `/diethud errors` | Lists this session's errors with repeat counts. Each distinct error is printed to chat once only; its first stack is saved to `DietHUDDB.errors` (the last earlier session that had errors is kept in `DietHUDDB.previousErrors`). |
 
 Saved runs are in `WTF\Account\<account>\SavedVariables\DietHUD.lua` after logging out or `/reload`.
 
