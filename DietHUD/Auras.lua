@@ -1,17 +1,19 @@
--- DietHUD aura icons: the key buffs and debuffs as round icons along the
--- outside of each arc, filling from the top of the arc downwards with no gaps.
+-- DietHUD aura icons: the key buffs and debuffs as round icons in a column
+-- outside each arc, filling from the top of the arc downwards with no gaps.
 --   left (player):  chosen buffs on you;
 --   right (target): chosen debuffs of yours on the target.
 --
 -- Lua may not read aura data while the client keeps auras secret (in combat:
 -- C_UnitAuras errors), so nothing here reads an aura. Each side has an engine
 -- AuraContainer with one aura group: the engine picks the matching auras,
--- shows a button for each, and lays the buttons out in a straight column. A
--- button can only be set up inside its initializeFrame callback; afterwards it
--- is a forbidden object. So to follow the arc, each button gets the addon's
--- own icon texture, shifted sideways inside the button by an amount fixed by
--- the button's place in the column (buttons are created in column order).
--- See docs/NOTES.md, 2026-12-03.
+-- shows a button for each, and lays the buttons out in a straight column.
+--
+-- The column is straight although the arc curves. A button can only be set
+-- up inside its initializeFrame callback (afterwards it is a forbidden
+-- object), and the engine reuses buttons from a pool and keeps an aura's
+-- button when the aura moves up the column, so a button never knows which
+-- place it is in and cannot be nudged to follow the curve. See docs/NOTES.md,
+-- 2026-12-03.
 
 local _, ns = ...
 
@@ -21,11 +23,10 @@ local AURA_CONTAINER_TEMPLATE = "CustomAuraContainerTemplate"
 local GROUP_KEY = "DietHUDKeyAuras"
 
 -- Geometry, in UI units on a side's canvas: x in from the canvas's outer
--- edge, y down from its top (the design pack's circle, as in
--- tools/import_design.py). Icon centres sit on a circle just outside the
--- power arc, whose outer radius is 595.
-local CIRCLE_CENTRE_X, CIRCLE_CENTRE_Y = 644.5, 192
-local ICON_RADIUS = 615
+-- edge, y down from its top. The power arc's outer edge runs from x 76 at the
+-- top icon to x 50 at the sixth, so the column sits where it just clears the
+-- arc at the bottom, which leaves a gap beside the top icons.
+local COLUMN_X = 38 -- the column's centre line
 local FIRST_ICON_Y = 16 -- the top icon's centre: level with the top of the power arc
 local ICON_PITCH = 28 -- centre to centre, down the column
 local MAX_ICONS = 6
@@ -71,22 +72,6 @@ local SIDES = {
 	},
 }
 
--- Geometry ----------------------------------------------------------------------
-
--- Canvas x (in from the outer edge) of the icon circle at canvas height y.
-local function IconX(y)
-	local dy = CIRCLE_CENTRE_Y - y
-	return CIRCLE_CENTRE_X - math.sqrt(ICON_RADIUS * ICON_RADIUS - dy * dy)
-end
-
--- How far the icon in column place `index` (1 at the top) sits from the
--- column's own x, towards the canvas's outer edge (the arc bulges outwards
--- towards its middle).
-local function OutwardShift(index)
-	local y = FIRST_ICON_Y + (index - 1) * ICON_PITCH
-	return IconX(FIRST_ICON_Y) - IconX(y)
-end
-
 -- Spell IDs ---------------------------------------------------------------------
 
 local function SpellIdSet(spec)
@@ -125,15 +110,14 @@ end
 
 -- Buttons -----------------------------------------------------------------------
 
--- Everything a button will ever need, done in its one setup window. `shiftX`
--- moves the visible icon sideways inside the button (see the top comment).
-local function InitialiseButton(button, shiftX)
+-- Everything a button will ever need, done in its one setup window.
+local function InitialiseButton(button)
 	button:SetSize(ICON_SQUARE, ICON_PITCH)
-	button:EnableMouse(false) -- the HUD is click-through, and the button is not where the icon is
+	button:EnableMouse(false) -- the HUD is click-through
 
 	local icon = button:CreateTexture(nil, "ARTWORK")
 	icon:SetSize(ICON_ART_SIZE, ICON_ART_SIZE)
-	icon:SetPoint("CENTER", button, "CENTER", shiftX, 0)
+	icon:SetPoint("CENTER", button, "CENTER")
 	icon:SetTexCoord(ICON_CROP, 1 - ICON_CROP, ICON_CROP, 1 - ICON_CROP)
 	local mask = button:CreateMaskTexture()
 	mask:SetTexture(TEXTURE_PATH .. "pip_fill", "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
@@ -188,10 +172,9 @@ local function CreateSideAuras(sideName, spec)
 	local corner = sideName == "left" and "TOPLEFT" or "TOPRIGHT"
 	container:SetFrameLevel(side:GetFrameLevel() + 4)
 	container:SetSize(ICON_SQUARE, MAX_ICONS * ICON_PITCH)
-	-- The column: its centre line is the top icon's x; -outward is "in from
-	-- the outer edge" as a screen direction.
+	-- -outward is "in from the canvas's outer edge" as a screen direction.
 	container:SetPoint(corner, side, corner,
-		-outward * (IconX(FIRST_ICON_Y) - ICON_SQUARE / 2), -(FIRST_ICON_Y - ICON_PITCH / 2))
+		-outward * (COLUMN_X - ICON_SQUARE / 2), -(FIRST_ICON_Y - ICON_PITCH / 2))
 	container:SetFlowLayoutAxis(AnchorUtil.FlowLayoutAxis.Vertical)
 	container:SetFlowLayoutAnchorPoint(corner)
 	container:SetFlowLayoutGrowthDirection(
@@ -200,13 +183,11 @@ local function CreateSideAuras(sideName, spec)
 	container:SetFlowLayoutMaximumLineSize(MAX_ICONS * ICON_PITCH + 1)
 
 	local ids = SpellIdSet(spec)
-	local created = 0
 	container:AddAuraGroup(GROUP_KEY, spec.filter, {
 		maxFrameCount = MAX_ICONS,
 		candidateFilters = { includeSpellIDs = ids },
 		initializeFrame = function(button)
-			created = created + 1
-			ns.Safe("aura button", InitialiseButton, button, outward * OutwardShift(created))
+			ns.Safe("aura button", InitialiseButton, button)
 		end,
 		layout = {
 			elementSpacing = 0,
