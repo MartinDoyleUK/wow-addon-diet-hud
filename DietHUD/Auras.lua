@@ -1,5 +1,6 @@
 -- DietHUD aura icons: the key buffs and debuffs as round icons along the
--- outside of each arc, each spell in its own fixed place, from the top down.
+-- outside of each arc, each spell in its own fixed place: short ones from the
+-- top down, standing buffs from the bottom up.
 --   left (player):  chosen buffs on you;
 --   right (target): chosen debuffs of yours on the target.
 --
@@ -38,10 +39,11 @@ local ICON_RADIUS = 595 + 3 + ICON_SQUARE * 56 / 64 / 2
 local FIRST_ICON_ANGLE = math.rad(16) -- above the circle's centre line; the power arc ends at 18.5
 local ICON_PITCH = 41 -- centre to centre, along the arc
 
--- Which auras to show, each side's list from the top place down. `names` are
--- looked up in the spellbook, so the rank you know now is always covered;
--- `ids` list every rank (and auras that are not spellbook spells, such as
--- procs), because an aura filter takes spell IDs only.
+-- Which auras to show: each side's `auras` from the top place down, and its
+-- `bottomAuras` from the bottom place up. `names` are looked up in the
+-- spellbook, so the rank you know now is always covered; `ids` list every rank
+-- (and auras that are not spellbook spells, such as procs), because an aura
+-- filter takes spell IDs only.
 local SIDES = {
 	left = {
 		unit = "player",
@@ -59,7 +61,10 @@ local SIDES = {
 				names = { "Regrowth" },
 				ids = { 8936, 8938, 8939, 8940, 8941, 9750, 9856, 9857, 9858 },
 			},
-			-- The long-running buffs sit below the short ones.
+		},
+		-- The standing buffs, out of the way at the bottom: a gap there means
+		-- one has dropped.
+		bottomAuras = {
 			{
 				key = "MarkOfTheWild",
 				names = { "Mark of the Wild", "Gift of the Wild" },
@@ -93,10 +98,24 @@ local SIDES = {
 -- Geometry ----------------------------------------------------------------------
 
 -- Canvas position (x in from the outer edge, y down from the top) of the
--- icon in place `index`, 1 at the top.
-local function IconPosition(index)
+-- icon in place `index`: counted from the top down, or (the arc is the same
+-- top and bottom) from the bottom up.
+local function IconPosition(index, fromBottom)
 	local angle = FIRST_ICON_ANGLE - (index - 1) * ICON_PITCH / ICON_RADIUS
+	if fromBottom then
+		angle = -angle
+	end
 	return CIRCLE_CENTRE_X - ICON_RADIUS * math.cos(angle), CIRCLE_CENTRE_Y - ICON_RADIUS * math.sin(angle)
+end
+
+-- Calls visit(aura, index, fromBottom) for every aura of a side.
+local function ForEachAura(spec, visit)
+	for index, aura in ipairs(spec.auras) do
+		visit(aura, index, false)
+	end
+	for index, aura in ipairs(spec.bottomAuras or {}) do
+		visit(aura, index, true)
+	end
 end
 
 -- Spell IDs ---------------------------------------------------------------------
@@ -201,8 +220,8 @@ local function CreateSideAuras(sideName, spec)
 	local corner = sideName == "left" and "TOPLEFT" or "TOPRIGHT"
 	local inwards = sideName == "left" and 1 or -1
 	local entry = { container = container, ids = {} }
-	for index, aura in ipairs(spec.auras) do
-		local x, y = IconPosition(index)
+	ForEachAura(spec, function(aura, index, fromBottom)
+		local x, y = IconPosition(index, fromBottom)
 		local anchor = CreateFrame("Frame", nil, side)
 		anchor:SetSize(ICON_SQUARE, ICON_SQUARE)
 		anchor:SetPoint("CENTER", side, corner, inwards * x, -y)
@@ -214,7 +233,7 @@ local function CreateSideAuras(sideName, spec)
 				ns.Safe("aura button", InitialiseButton, button, anchor)
 			end,
 		})
-	end
+	end)
 	container:SetUnit(spec.unit)
 	container:SetEnabled(true)
 	container:Show()
@@ -244,14 +263,14 @@ end
 local function RefreshSpellIds()
 	for sideName, entry in pairs(containers) do
 		local changed = false
-		for _, aura in ipairs(SIDES[sideName].auras) do
+		ForEachAura(SIDES[sideName], function(aura)
 			local ids = SpellIdSet(aura)
 			if not SameSet(ids, entry.ids[aura.key]) then
 				entry.ids[aura.key] = ids
 				entry.container:SetAuraSlotCandidateFilters(aura.key, { includeSpellIDs = ids })
 				changed = true
 			end
-		end
+		end)
 		if changed then
 			entry.container:UpdateAllAuras()
 		end
