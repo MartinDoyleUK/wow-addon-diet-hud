@@ -25,10 +25,19 @@ local AURA_CONTAINER_TEMPLATE = "CustomAuraContainerTemplate"
 -- The round icon is built from the combo pip art: pip_fill's disc is the mask
 -- (and the cooldown swipe), pip_empty's ring is the border. In a square of
 -- ICON_SQUARE units the disc is 46/64 of the width and the ring 56/64.
-local ICON_SQUARE = 44 -- so the icon's disc is about 32 units across and its ring 38
-local ICON_ART_SIZE = 33 -- the spell icon itself; a little larger than the disc it is cut to
+local ICON_SQUARE = 50 -- so the icon's disc is about 36 units across and its ring 44
+local ICON_ART_SIZE = 38 -- the spell icon itself; a little larger than the disc it is cut to
 local ICON_CROP = 0.08 -- trims the square border most spell icons carry
 local SWIPE_ALPHA = 0.65
+
+-- The countdown on each icon, in the HUD's own font: smaller than the game's
+-- default cooldown numbers, which crowd a round icon.
+local FONT_PATH = "Interface\\AddOns\\DietHUD\\Fonts\\BarlowCondensed-SemiBold.ttf"
+local COUNTDOWN_FONT_SIZE = 17
+local COUNTDOWN_FONT_NAME = "DietHUDAuraCountdownFont"
+local countdownFont = CreateFont(COUNTDOWN_FONT_NAME)
+countdownFont:SetFont(FONT_PATH, COUNTDOWN_FONT_SIZE, "OUTLINE")
+countdownFont:SetTextColor(1, 1, 1)
 
 -- Geometry, in UI units on a side's canvas: x in from the canvas's outer
 -- edge, y down from its top (the design pack's circle, as in
@@ -37,7 +46,7 @@ local SWIPE_ALPHA = 0.65
 local CIRCLE_CENTRE_X, CIRCLE_CENTRE_Y = 644.5, 192
 local ICON_RADIUS = 595 + 3 + ICON_SQUARE * 56 / 64 / 2
 local FIRST_ICON_ANGLE = math.rad(16) -- above the circle's centre line; the power arc ends at 18.5
-local ICON_PITCH = 41 -- centre to centre, along the arc
+local ICON_PITCH = 46 -- centre to centre, along the arc
 
 -- Which auras to show: each side's `auras` from the top place down, and its
 -- `bottomAuras` from the bottom place up. `names` are looked up in the
@@ -187,6 +196,9 @@ local function InitialiseButton(button, anchor)
 	cooldown:SetReverse(true)
 	if cooldown.SetUseCircularEdge then
 		cooldown:SetUseCircularEdge(true)
+	end
+	if cooldown.SetCountdownFont then
+		cooldown:SetCountdownFont(COUNTDOWN_FONT_NAME)
 	end
 	button:SetDurationCooldown(cooldown)
 end
