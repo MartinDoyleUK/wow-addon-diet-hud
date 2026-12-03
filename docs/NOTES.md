@@ -124,3 +124,9 @@ Durable things learned while building DietHUD. Newest last.
   - The button draws into regions the addon supplies: `SetIcon(texture)`, `SetDurationCooldown(cooldown)`, `SetDurationText(fontString)`, `SetApplicationCount(fontString)`. The icon is therefore the addon's own texture, so it can carry a circular mask.
   - All of that is read from EnhanceQoL's code, not yet seen working here. `/diethud diag` now probes each step (and whether spell names resolve to IDs through `C_Spell.GetSpellInfo`), out of combat and in it.
 - **Saved diag runs used to vanish on a second reload.** `DietHUDDB.diag` and `.errors` were emptied on every load, and the SavedVariables file is rewritten on every reload and logout, so a run survived on disk only until the interface loaded once more. Diag runs are now kept across loads (newest six), and the last session's errors move to `previousErrors`.
+
+## 2026-12-03: aura icons should stack from the top of the arc
+
+- **The wanted behaviour:** active auras fill from the top of the bar downwards with no gaps, not one fixed place per spell. That is an aura **group** (`AddAuraGroup`, the engine shows the first N matching auras in order), not one slot per spell.
+- **The catch:** the engine lays a group's buttons out in a straight line (its flow layout), and the arc is curved (about 28 units of sideways drift over the top 130 units). Two ways to follow the arc: move each button after the engine has placed it, if the client allows that; or leave the buttons in their straight column and shift the addon's own icon texture inside each button, by an amount set from the button's place in the line. The second works only if button N of the group is always the Nth in the line.
+- `/diethud diag` now makes a three-button group on the player's buffs and reports each button's creation order and position, and whether it can be moved after layout.
