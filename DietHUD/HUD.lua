@@ -13,8 +13,9 @@
 -- middle, between the two sides, under the character. Incoming heals show on
 -- each health arc as a paler extension above the fill. Key buffs and debuffs
 -- show as round icons outside the arcs (Auras.lua). While the player has a
--- pet, two thin, shorter arcs just outside the player's power arc show its
--- health and power, and the player's aura icons move out past them.
+-- pet, two narrower arcs outside the player's power arc, along its bottom
+-- third, show the pet's health and power; the player's aura icons beside
+-- them move out past them.
 --
 -- Each side has a cast bar. The player's sits just inside the mana arc while
 -- that shows, otherwise in its place; the target's sits just inside its
@@ -47,17 +48,9 @@ local CANVAS_TOP_Y = 162 -- top of each canvas (design y -162)
 -- Each bar's fill and sheen are inset to that bar's own span so 0% and 100%
 -- land on its ends; tools/import_design.py crops the art to match (2x art, so
 -- these are half its pixel crops).
--- The pet's bars end on a shorter radial line of their own (PET_END_SIN in
--- the script), so their insets are larger.
-local BAR_INSET = {
-	health = 9.5,
-	power = 3.5,
-	mana = 15.5,
-	cast_outer = 15.5,
-	cast_inner = 19.0,
-	pet_health = 25.5,
-	pet_power = 23.0,
-}
+-- The pet's bars are on canvases of their own, moved down; their insets and
+-- shifts are generated with their art (ns.barCanvas, in Slices.lua).
+local BAR_INSET = { health = 9.5, power = 3.5, mana = 15.5, cast_outer = 15.5, cast_inner = 19.0 }
 
 -- Bars drawn on their own canvas, shifted inwards (towards the character) so
 -- their ends stay inside it; tools/import_design.py shifts the art to match.
@@ -241,13 +234,14 @@ local function CreateStatusBar(side, level, texture)
 end
 
 -- variant: "" (the divided set) or "_smooth"; returns the slice StatusBars.
-local function CreateSlices(side, sideName, barName, slices, variant)
+-- shiftY: how far the bar's canvas is moved down from the side's.
+local function CreateSlices(side, sideName, barName, slices, variant, shiftY)
 	local fills = {}
 	for index, slice in ipairs(slices) do
 		local suffix = ("_%s%s_slice%02d"):format(sideName, variant, index)
 		local fill = CreateStatusBar(side, 1, TEXTURE_PATH .. barName .. "_fill" .. suffix)
-		fill:SetPoint("TOPLEFT", side, "TOPLEFT", 0, -slice.top)
-		fill:SetPoint("BOTTOMRIGHT", side, "TOPRIGHT", 0, -slice.bottom)
+		fill:SetPoint("TOPLEFT", side, "TOPLEFT", 0, -shiftY - slice.top)
+		fill:SetPoint("BOTTOMRIGHT", side, "TOPRIGHT", 0, -shiftY - slice.bottom)
 		fill:SetMinMaxValues(slice.low * 100, slice.high * 100)
 
 		local fillTexture = fill:GetStatusBarTexture()
@@ -266,34 +260,37 @@ local ApplyBarVisibility -- defined below, with the other visibility switches
 
 -- options: slices and smoothSlices (placements: also build those sliced
 -- fills; both or neither), outline (draw the bar's own outline), all
--- optional. Bars in BAR_SHIFT sit on a canvas moved inwards.
+-- optional. Bars in BAR_SHIFT sit on a canvas moved inwards, and bars in
+-- ns.barCanvas (the pet's) on one moved down.
 local function CreateBar(side, sideName, barName, options)
 	options = options or {}
-	local inset = BAR_INSET[barName]
+	local canvas = ns.barCanvas and ns.barCanvas[barName]
+	local inset = canvas and canvas.inset or BAR_INSET[barName]
+	local shiftY = canvas and canvas.shiftY or 0
 	local shift = BAR_SHIFT[barName] or 0
 	local shiftX = sideName == "left" and shift or -shift
 	local bar = { name = barName, sideName = sideName }
 	bar.fill = CreateStatusBar(side, 1, TEXTURE_PATH .. barName .. "_fill_" .. sideName)
 	bar.sheen = CreateStatusBar(side, 2, TEXTURE_PATH .. barName .. "_sheen_" .. sideName)
 	for _, statusBar in ipairs({ bar.fill, bar.sheen }) do
-		statusBar:SetPoint("TOPLEFT", side, "TOPLEFT", shiftX, -inset)
-		statusBar:SetPoint("BOTTOMRIGHT", side, "BOTTOMRIGHT", shiftX, inset)
+		statusBar:SetPoint("TOPLEFT", side, "TOPLEFT", shiftX, -shiftY - inset)
+		statusBar:SetPoint("BOTTOMRIGHT", side, "BOTTOMRIGHT", shiftX, -shiftY + inset)
 	end
 	bar.sheen:GetStatusBarTexture():SetBlendMode("ADD")
 	if options.slices and options.smoothSlices then
-		bar.slices = CreateSlices(side, sideName, barName, options.slices, "")
-		bar.smoothSlices = CreateSlices(side, sideName, barName, options.smoothSlices, "_smooth")
+		bar.slices = CreateSlices(side, sideName, barName, options.slices, "", shiftY)
+		bar.smoothSlices = CreateSlices(side, sideName, barName, options.smoothSlices, "_smooth", shiftY)
 		bar.sliceSets = { bar.slices, bar.smoothSlices }
 	end
 	bar.track = side:CreateTexture(nil, "BACKGROUND")
-	bar.track:SetPoint("TOPLEFT", side, "TOPLEFT", shiftX, 0)
-	bar.track:SetPoint("BOTTOMRIGHT", side, "BOTTOMRIGHT", shiftX, 0)
+	bar.track:SetPoint("TOPLEFT", side, "TOPLEFT", shiftX, -shiftY)
+	bar.track:SetPoint("BOTTOMRIGHT", side, "BOTTOMRIGHT", shiftX, -shiftY)
 	bar.track:SetTexture(TEXTURE_PATH .. barName .. "_track_" .. sideName)
 	bar.track:SetAlpha(BAR_ALPHA)
 	if options.outline then
 		bar.outline = side.overlay:CreateTexture(nil, "OVERLAY", nil, 1)
-		bar.outline:SetPoint("TOPLEFT", side, "TOPLEFT", shiftX, 0)
-		bar.outline:SetPoint("BOTTOMRIGHT", side, "BOTTOMRIGHT", shiftX, 0)
+		bar.outline:SetPoint("TOPLEFT", side, "TOPLEFT", shiftX, -shiftY)
+		bar.outline:SetPoint("BOTTOMRIGHT", side, "BOTTOMRIGHT", shiftX, -shiftY)
 		bar.outline:SetTexture(TEXTURE_PATH .. barName .. "_frame_" .. sideName)
 		bar.outline:SetAlpha(BAR_ALPHA)
 	end
@@ -632,8 +629,9 @@ local widgetsByUnit = {
 }
 local comboPips = CreateComboPips()
 
--- The pet's bars: health, then power, each a thin arc with its own outline,
--- just outside the player's power arc. No text, heal prediction or cast bar.
+-- The pet's bars: health, then power, each a narrow arc with its own outline,
+-- outside the player's power arc along its bottom third. No text, heal
+-- prediction or cast bar.
 local function CreatePetBar(barName)
 	local options = SliceOptions(barName)
 	options.outline = true

@@ -43,12 +43,17 @@ countdownFont:SetTextColor(1, 1, 1)
 -- edge, y down from its top (the design pack's circle, as in
 -- tools/import_design.py). Icon centres sit on a circle just outside the
 -- power arc, whose outer radius is 595: the ring's radius plus a small gap.
--- While the player has a pet, the player's icons move out past the pet's arcs
--- (outer radius 613, PET_BARS in the script); HUD.lua says when.
+-- While the player has a pet, the player's icons beside the pet's arcs move
+-- out past them; HUD.lua says when. The pet's arcs (PET_BARS and PET_ENDS in
+-- the script) reach radius 626 and run along the bottom third of the
+-- player's bars: from the bars' shared end line (about 18.5 degrees below the
+-- centre line) up to a third of that angle below it.
 local CIRCLE_CENTRE_X, CIRCLE_CENTRE_Y = 644.5, 192
 local ICON_RING_RADIUS = ICON_SQUARE * 56 / 64 / 2
-local ICON_RADIUS = 595 + 3 + ICON_RING_RADIUS
-local ICON_RADIUS_PAST_PET_BARS = 613 + 3 + ICON_RING_RADIUS
+local ICON_GAP = 3
+local ICON_RADIUS = 595 + ICON_GAP + ICON_RING_RADIUS
+local ICON_RADIUS_PAST_PET_BARS = 626 + ICON_GAP + ICON_RING_RADIUS
+local PET_BARS_TOP_ANGLE = -math.asin(365 / 1152) / 3 -- the bars' end line: sin 365/1152
 local FIRST_ICON_ANGLE = math.rad(16) -- above the circle's centre line; the power arc ends at 18.5
 local ICON_PITCH = 46 -- centre to centre, along the arc
 
@@ -110,15 +115,25 @@ local SIDES = {
 
 -- Geometry ----------------------------------------------------------------------
 
--- Canvas position (x in from the outer edge, y down from the top) of the
--- icon in place `index` on the circle of the given radius: counted from the
--- top down, or (the arc is the same top and bottom) from the bottom up.
-local function IconPosition(index, fromBottom, radius)
+-- Angle (radians, up positive) of the icon in place `index` on the circle
+-- of the given radius: counted from the top down, or (the arc is the same top
+-- and bottom) from the bottom up.
+local function IconAngle(index, fromBottom, radius)
 	local angle = FIRST_ICON_ANGLE - (index - 1) * ICON_PITCH / radius
-	if fromBottom then
-		angle = -angle
-	end
+	return fromBottom and -angle or angle
+end
+
+-- Canvas position (x in from the outer edge, y down from the top) of that icon.
+local function IconPosition(index, fromBottom, radius)
+	local angle = IconAngle(index, fromBottom, radius)
 	return CIRCLE_CENTRE_X - radius * math.cos(angle), CIRCLE_CENTRE_Y - radius * math.sin(angle)
+end
+
+-- True if the icon in this place, at its usual radius, would overlap the pet's
+-- arcs: any part of its ring (plus the gap) reaches below their top end.
+local function BesidePetBars(index, fromBottom)
+	local halfWidth = (ICON_RING_RADIUS + ICON_GAP) / ICON_RADIUS
+	return IconAngle(index, fromBottom, ICON_RADIUS) - halfWidth < PET_BARS_TOP_ANGLE
 end
 
 -- Calls visit(aura, index, fromBottom) for every aura of a side.
@@ -211,10 +226,10 @@ end
 
 local containers = {} -- sideName -> { container, ids = { [aura key] = id set }, anchors }
 local unavailableReported = false
-local petBarsShown = false -- the player's icons sit past the pet's arcs
+local petBarsShown = false -- the player's icons beside the pet's arcs sit past them
 
-local function IconRadius(sideName)
-	if sideName == "left" and petBarsShown then
+local function IconRadius(sideName, anchor)
+	if sideName == "left" and petBarsShown and BesidePetBars(anchor.index, anchor.fromBottom) then
 		return ICON_RADIUS_PAST_PET_BARS
 	end
 	return ICON_RADIUS
@@ -227,7 +242,7 @@ local function PlaceAnchor(sideName, anchor)
 	-- The canvas's outer edge is the left side's left and the right side's right.
 	local corner = sideName == "left" and "TOPLEFT" or "TOPRIGHT"
 	local inwards = sideName == "left" and 1 or -1
-	local x, y = IconPosition(anchor.index, anchor.fromBottom, IconRadius(sideName))
+	local x, y = IconPosition(anchor.index, anchor.fromBottom, IconRadius(sideName, anchor))
 	anchor:ClearAllPoints()
 	anchor:SetPoint("CENTER", side, corner, inwards * x, -y)
 end
