@@ -12,7 +12,9 @@
 -- text line. A player using energy gets a row of combo point pips in the
 -- middle, between the two sides, under the character. Incoming heals show on
 -- each health arc as a paler extension above the fill. Key buffs and debuffs
--- show as round icons outside the arcs (Auras.lua).
+-- show as round icons outside the arcs (Auras.lua). While the player has a
+-- pet, two thin, shorter arcs just outside the player's power arc show its
+-- health and power, and the player's aura icons move out past them.
 --
 -- Each side has a cast bar. The player's sits just inside the mana arc while
 -- that shows, otherwise in its place; the target's sits just inside its
@@ -45,7 +47,17 @@ local CANVAS_TOP_Y = 162 -- top of each canvas (design y -162)
 -- Each bar's fill and sheen are inset to that bar's own span so 0% and 100%
 -- land on its ends; tools/import_design.py crops the art to match (2x art, so
 -- these are half its pixel crops).
-local BAR_INSET = { health = 9.5, power = 3.5, mana = 15.5, cast_outer = 15.5, cast_inner = 19.0 }
+-- The pet's bars end on a shorter radial line of their own (PET_END_SIN in
+-- the script), so their insets are larger.
+local BAR_INSET = {
+	health = 9.5,
+	power = 3.5,
+	mana = 15.5,
+	cast_outer = 15.5,
+	cast_inner = 19.0,
+	pet_health = 25.5,
+	pet_power = 23.0,
+}
 
 -- Bars drawn on their own canvas, shifted inwards (towards the character) so
 -- their ends stay inside it; tools/import_design.py shifts the art to match.
@@ -59,8 +71,8 @@ local TEXT_DESCENT = 4 -- baseline to the bottom of the text, roughly 0.2 em
 local ALPHA_IN_COMBAT = 1.0
 local ALPHA_WITH_TARGET = 0.8
 local ALPHA_IDLE = 0.2 -- out of combat with no target
--- ... unless you are recovering: health, power or mana changed in the last
--- few seconds (see NotePlayerChange).
+-- ... unless you are recovering: your (or your pet's) health, power or mana
+-- changed in the last few seconds (see NotePlayerChange).
 local ALPHA_IDLE_RECOVERING = 0.5
 local RECOVERY_LINGER = 6 -- seconds without a change before the HUD settles back
 
@@ -161,8 +173,10 @@ local healthPercentScale = UnitHealthPercent and percentScale
 -- Sliced fills (angled edge, dividers) are fed percentages, so they need the
 -- percent APIs; without them a bar falls back to one plain fill. setName is
 -- "slices" (with a target) or "smoothSlices" (without).
+local HEALTH_BARS = { health = true, pet_health = true }
+
 local function SlicesFor(barName, setName)
-	local percentApi = barName == "health" and UnitHealthPercent or UnitPowerPercent
+	local percentApi = HEALTH_BARS[barName] and UnitHealthPercent or UnitPowerPercent
 	local set = ns[setName]
 	return percentApi and percentScale and set and set[barName] or nil
 end
@@ -207,15 +221,14 @@ end
 
 -- A bar is a track texture, fill StatusBars and one sheen StatusBar. A plain
 -- bar has one fill over the bar's span, fed the raw value like the sheen. A
--- sliced bar (health, power, mana) also has one fill per wedge slice, each
--- covering just its slice's rows and fed the value as a percentage (0-100),
--- with a slanted mask riding the top of its fill: the angled edge. It has two
--- sets of slices. While there is a target it shows the "divided" set (and a
--- sheen with the dividers in it), whose slices overlap a little at each seam:
--- the dividers. Otherwise it shows the "smooth" set, which meets edge to edge,
--- because doubled translucent layers show as bright lines when the HUD is
--- faded. The plain fill is the fallback for a client without the percent
--- APIs.
+-- sliced bar (health, power, mana, the pet's two) also has one fill per wedge
+-- slice, each covering just its slice's rows and fed the value as a percentage
+-- (0-100), with a slanted mask riding the top of its fill: the angled edge. It
+-- has two sets of slices. While there is a target it shows the "divided" set
+-- (and a sheen with the dividers in it), whose slices overlap a little at each
+-- seam: the dividers. Otherwise it shows the "smooth" set, which meets edge to
+-- edge, because doubled translucent layers show as bright lines when the HUD is
+-- faded. The plain fill is the fallback for a client without the percent APIs.
 local function CreateStatusBar(side, level, texture)
 	local statusBar = CreateFrame("StatusBar", nil, side)
 	statusBar:SetFrameLevel(side:GetFrameLevel() + level)
@@ -619,10 +632,25 @@ local widgetsByUnit = {
 }
 local comboPips = CreateComboPips()
 
+-- The pet's bars: health, then power, each a thin arc with its own outline,
+-- just outside the player's power arc. No text, heal prediction or cast bar.
+local function CreatePetBar(barName)
+	local options = SliceOptions(barName)
+	options.outline = true
+	local bar = CreateBar(leftSide, "left", barName, options)
+	SetBarShown(bar, false)
+	return bar
+end
+
+local petBars = { health = CreatePetBar("pet_health"), power = CreatePetBar("pet_power") }
+if not healthColourCurve then
+	SetBarColour(petBars.health, unpack(FIXED_HEALTH_COLOUR))
+end
+
 -- Updates ---------------------------------------------------------------------------
 
 local inCombat = false
-local recovering = false -- the player's health, power or mana changed recently
+local recovering = false -- the player's (or their pet's) health, power or mana changed recently
 
 local function UpdateAlpha()
 	local alpha = ALPHA_IDLE
@@ -921,6 +949,52 @@ local function UpdateUnit(unit)
 	ns.Safe("power " .. unit, UpdatePower, unit)
 end
 
+-- The pet's bars, shown while the player has a pet. Its values go to the bars
+-- like the player's; only UnitExists and the power type are read in Lua.
+local PET_UNIT = "pet"
+
+local function UpdatePetHealth()
+	local bar = petBars.health
+	SetBarRange(bar, UnitHealthMax(PET_UNIT))
+	SetBarValue(bar, UnitHealth(PET_UNIT))
+	if bar.slices then
+		SetBarPercent(bar, UnitHealthPercent(PET_UNIT, true, percentScale))
+	end
+	if healthColourCurve then
+		local colour = UnitHealthPercent(PET_UNIT, true, healthColourCurve)
+		SetBarColour(bar, colour:GetRGB())
+	end
+end
+
+local function UpdatePetPower()
+	local bar = petBars.power
+	local powerType = UnitPowerType(PET_UNIT)
+	SetBarRange(bar, UnitPowerMax(PET_UNIT, powerType))
+	SetBarValue(bar, UnitPower(PET_UNIT, powerType))
+	if bar.slices then
+		SetBarPercent(bar, UnitPowerPercent(PET_UNIT, powerType, false, percentScale))
+	end
+end
+
+local function UpdatePetPowerStyle()
+	local powerType, powerToken = UnitPowerType(PET_UNIT)
+	SetBarColour(petBars.power, unpack(PowerColours(powerType, powerToken).bar))
+end
+
+local function UpdatePet()
+	local shown = IsPlainTrue(UnitExists(PET_UNIT))
+	SetBarShown(petBars.health, shown)
+	SetBarShown(petBars.power, shown)
+	if ns.SetPetBarsShown then
+		ns.Safe("aura icons for pet bars", ns.SetPetBarsShown, shown) -- the player's icons move out past them
+	end
+	if shown then
+		ns.Safe("pet health", UpdatePetHealth)
+		ns.Safe("pet power style", UpdatePetPowerStyle)
+		ns.Safe("pet power", UpdatePetPower)
+	end
+end
+
 -- Segment dividers (the sliced fills) show only while there is a target.
 local function UpdateDividers(hasTarget)
 	for _, widgets in pairs(widgetsByUnit) do
@@ -929,6 +1003,9 @@ local function UpdateDividers(hasTarget)
 				SetBarDivided(widgets[key], hasTarget)
 			end
 		end
+	end
+	for _, bar in pairs(petBars) do
+		SetBarDivided(bar, hasTarget)
 	end
 end
 
@@ -983,6 +1060,7 @@ local GLOBAL_EVENTS = {
 		inCombat = InCombatLockdown() and true or false
 		UpdateUnit("player")
 		UpdateTarget()
+		ns.Safe("pet", UpdatePet)
 		ns.Safe("cast bar", UpdateCast, "player")
 		if not CastSupported() and not ns.castUnsupportedReported then
 			ns.castUnsupportedReported = true
@@ -1050,4 +1128,45 @@ eventFrame:SetScript("OnEvent", function(_, event, unit)
 		return
 	end
 	ns.Safe(event, GLOBAL_EVENTS[event])
+end)
+
+-- The pet's events, on a frame of their own: a frame takes at most two units.
+-- UNIT_PET fires for the owner ("player") when a pet is summoned, dismissed,
+-- dies or is replaced. A change in the pet's health or power also counts
+-- towards "recovering" (see NotePlayerChange).
+local PET_EVENTS = {
+	UNIT_HEALTH = UpdatePetHealth,
+	UNIT_MAXHEALTH = UpdatePetHealth,
+	UNIT_POWER_FREQUENT = UpdatePetPower,
+	UNIT_MAXPOWER = UpdatePetPower,
+	UNIT_DISPLAYPOWER = function()
+		UpdatePetPowerStyle()
+		UpdatePetPower()
+	end,
+}
+
+local petEventFrame = CreateFrame("Frame")
+
+local function RegisterPetEvent(event)
+	petEventFrame:RegisterUnitEvent(event, PET_UNIT)
+end
+
+for event in pairs(PET_EVENTS) do
+	ns.Safe("register pet " .. event, RegisterPetEvent, event)
+end
+ns.Safe("register UNIT_PET", function()
+	petEventFrame:RegisterUnitEvent("UNIT_PET", "player")
+end)
+
+petEventFrame:SetScript("OnEvent", function(_, event)
+	if event == "UNIT_PET" then
+		ns.Safe("pet", UpdatePet)
+		return
+	end
+	if petBars.health.shown then
+		ns.Safe("pet " .. event, PET_EVENTS[event])
+	end
+	if PLAYER_CHANGE_EVENTS[event] then
+		ns.Safe("recovery", NotePlayerChange)
+	end
 end)
