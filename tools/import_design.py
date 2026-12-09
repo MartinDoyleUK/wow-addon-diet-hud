@@ -30,6 +30,13 @@ Adjustments made on the way:
    (see "Angled fill edge and segment dividers" below and HUD.lua).
    The cast bar is not sliced: it is driven by a timer, which a StatusBar
    cannot split across slices.
+7. Two pet arcs (health, then power) are added outside the player's power
+   arc, built from the mana art the same way. They are 80% of the player's
+   bars' width and 40% of their length, ending on the shared end line at the
+   bottom (PET_LENGTH, PET_ENDS). Each is drawn on a canvas of its own, moved down
+   so the arc sits in its middle, because at their radius the shared end
+   line's outer corner is below the canvas's bottom. They are sliced like the
+   mana arc, with fewer slices.
 
 Needs ImageMagick's `convert`. Run from the repository root:
 
@@ -94,6 +101,21 @@ def layers():
                 "mana_frame_L", f"{name}_frame_{side}", 0,
                 lambda rgba, radii=radii, shift=shift, finish=finish: finish(draw_outline(*radii, shift)),
             )
+    # The pet's bars, player side only, from the mana art too, each on its
+    # own canvas (pet_canvas); their sheens are written with their dividers
+    # in main(), like the mana arc's.
+    for name, radii in PET_BARS.items():
+        vshift, crop = pet_canvas(radii)
+        for kind in ("fill", "track"):
+            yield (
+                f"mana_{kind}_L", f"{name}_{kind}_left", crop if kind == "fill" else 0,
+                lambda rgba, radii=radii, vshift=vshift:
+                    remap_band(rgba, DESIGN_MANA_RADII_PX, radii, ends=PET_ENDS, vshift=vshift),
+            )
+        yield (
+            "mana_frame_L", f"{name}_frame_left", 0,
+            lambda rgba, radii=radii, vshift=vshift: draw_outline(*radii, ends=PET_ENDS, vshift=vshift),
+        )
 
 
 def mirror(rgba):
@@ -203,6 +225,24 @@ THIN_BARS = {
     "cast_inner": (1080.0, 1092.0, 32),  # 540-546: inside the mana arc
 }
 THIN_BARS_ON_BOTH_SIDES = {"cast_outer"}  # the target's cast bar
+# The pet's bars, outside the player's power arc (579-595 units): (inner
+# radius, outer radius) in art pixels, each 80% of the player's bars' width
+# (12.8 of 16 units), 11 units out from the power arc and the pack's 3 units
+# apart. They run along the bottom PET_LENGTH of the player's bars (as a share
+# of the angle they cover): from the shared end line at the bottom (about
+# 18.5 degrees below the centre line) upwards (PET_ENDS). At this radius the
+# shared end line's outer corner is below the canvas, so each is drawn on a
+# canvas of its own moved down (pet_canvas). Auras.lua moves the player's aura
+# icons that sit beside them out past PET_BARS's outer radius; keep its
+# numbers in step with these.
+PET_BARS = {
+    "pet_health": (1212.0, 1237.6),  # 606-618.8 units
+    "pet_power": (1243.6, 1269.2),  # 621.8-634.6 units
+}
+PET_LENGTH = 0.4
+END_ANGLE = math.asin(END_SIN)
+PET_ENDS = (-END_ANGLE, -END_ANGLE + 2 * END_ANGLE * PET_LENGTH)  # (bottom end, top end): angles, up positive
+PET_SLICE_COUNT = 6  # about the player's bars' divider spacing (16 over the full length)
 OUTLINE_DARK_WIDTH, OUTLINE_DARK_ALPHA = 5.0, 0.85  # the pack's outline: black under grey
 OUTLINE_LIGHT_WIDTH, OUTLINE_LIGHT_GREY = 3.0, 0x6B
 OUTLINE_SUPERSAMPLE = 4
@@ -271,39 +311,68 @@ def thin_bar_crop_px(radii):  # radii: (inner, outer)
     return round(CENTRE_PX_Y - radii[1] * END_SIN)
 
 
-def remap_band(rgba, source_radii, target_radii, shift=0):
+def pet_canvas(radii):
+    """(vshift, crop) in art px for a pet bar's own canvas: moved down by
+    vshift so the bar's vertical span sits in its middle, and the rows above
+    and below that span, cropped from the top and bottom of its fill and
+    sheen. The span runs from the bar's highest corner to its lowest."""
+    ys = [CENTRE_PX_Y - radius * math.sin(angle) for radius in radii for angle in PET_ENDS]
+    top, bottom = min(ys), max(ys)
+    vshift = round((top + bottom) / 2 - CENTRE_PX_Y)
+    crop = round(CENTRE_PX_Y - (bottom - top) / 2)
+    return vshift, crop
+
+
+def remap_band(rgba, source_radii, target_radii, shift=0, ends=None, vshift=0):
     """Move (and squeeze or stretch) a band of art radially from source_radii
     to target_radii, keeping each point's angle, so the ends stay on the
     shared end line. The output canvas sits `shift` px inwards of the
-    source's."""
+    source's, and `vshift` px below it.
+
+    ends: the target's own (bottom, top) end angles (radians, up positive),
+    if they are not the shared end line's. Each half of the target then takes
+    the source's art at the same distance (in angle) from the source's
+    nearer end, so both ends keep the pack's antialiasing; the art in
+    between is the same all along the arc."""
     scale = (source_radii[1] - source_radii[0]) / (target_radii[1] - target_radii[0])
     cx, cy = centre_x("left"), CENTRE_PX_Y
     out = bytearray(len(rgba))
     for py in range(ART_HEIGHT):
         for px in range(ART_WIDTH):
-            x, y = px + 0.5 + shift, py + 0.5
+            x, y = px + 0.5 + shift, py + 0.5 + vshift
             radius = math.hypot(x - cx, y - cy)
             if not (target_radii[0] - 4 <= radius <= target_radii[1] + 4):
                 continue
             source_radius = source_radii[0] + (radius - target_radii[0]) * scale
-            factor = source_radius / radius
-            pixel = sample(rgba, cx + (x - cx) * factor, cy + (y - cy) * factor)
+            if ends is None:
+                factor = source_radius / radius
+                pixel = sample(rgba, cx + (x - cx) * factor, cy + (y - cy) * factor)
+            else:
+                angle = math.atan2(cy - y, cx - x)  # 0 at mid-height, up positive
+                bottom, top = ends
+                if angle - bottom <= top - angle:
+                    source_angle = -END_ANGLE + (angle - bottom)
+                else:
+                    source_angle = END_ANGLE - (top - angle)
+                pixel = sample(rgba, cx - source_radius * math.cos(source_angle),
+                               cy - source_radius * math.sin(source_angle))
             offset = (py * ART_WIDTH + px) * 4
             out[offset:offset + 4] = bytes(pixel)
     return out
 
 
-def distance_to_band_outline(x, y, cx, cy, inner, outer):
+def distance_to_band_outline(x, y, cx, cy, inner, outer, ends=None):
     """Distance from (x, y) to the closed outline of the band between radii
-    inner and outer, ending on the shared end line (left side)."""
+    inner and outer, ending on the end lines at the (bottom, top) angles
+    `ends` (radians, up positive; the shared end line if None), left side."""
     radius = math.hypot(x - cx, y - cy)
     angle = math.atan2(cy - y, cx - x)
-    end_angle = math.asin(END_SIN)
+    bottom, top = ends or (-END_ANGLE, END_ANGLE)
     distances = []
-    if abs(angle) <= end_angle:
+    if bottom <= angle <= top:
         distances += [abs(radius - inner), abs(radius - outer)]
-    for sign in (1, -1):
-        ux, uy = -math.cos(end_angle), -sign * math.sin(end_angle)  # along the end line, outwards
+    for end_angle in (top, bottom):
+        ux, uy = -math.cos(end_angle), -math.sin(end_angle)  # along the end line, outwards
         ax, ay = cx + inner * ux, cy + inner * uy
         bx, by = cx + outer * ux, cy + outer * uy
         length = outer - inner
@@ -312,24 +381,25 @@ def distance_to_band_outline(x, y, cx, cy, inner, outer):
     return min(distances)
 
 
-def draw_outline(inner, outer, shift=0):
+def draw_outline(inner, outer, shift=0, ends=None, vshift=0):
     """The pack's outline style (5 px black at 0.85 under 3 px grey) around a
     band on the left side, antialiased by supersampling, on a canvas sitting
-    `shift` px inwards of the pack's."""
+    `shift` px inwards of the pack's and `vshift` px below it, ending on the
+    end lines `ends` (see distance_to_band_outline)."""
     cx, cy = centre_x("left"), CENTRE_PX_Y
     rgba = bytearray(ART_WIDTH * ART_HEIGHT * 4)
     step = 1.0 / OUTLINE_SUPERSAMPLE
     total = OUTLINE_SUPERSAMPLE * OUTLINE_SUPERSAMPLE
     for py in range(ART_HEIGHT):
         for px in range(ART_WIDTH):
-            radius = math.hypot(px + 0.5 + shift - cx, py + 0.5 - cy)
+            radius = math.hypot(px + 0.5 + shift - cx, py + 0.5 + vshift - cy)
             if not (inner - 6 <= radius <= outer + 6):
                 continue
             dark = light = 0
             for sy in range(OUTLINE_SUPERSAMPLE):
                 for sx in range(OUTLINE_SUPERSAMPLE):
                     distance = distance_to_band_outline(
-                        px + shift + (sx + 0.5) * step, py + (sy + 0.5) * step, cx, cy, inner, outer
+                        px + shift + (sx + 0.5) * step, py + vshift + (sy + 0.5) * step, cx, cy, inner, outer, ends
                     )
                     if distance <= OUTLINE_LIGHT_WIDTH / 2:
                         light += 1
@@ -386,8 +456,11 @@ DIVIDER_SUPERSAMPLE = 3
 class Band:
     """One bar's radial band and vertical span (its fill's crop)."""
 
-    def __init__(self, inner, outer, crop_px):
+    def __init__(self, inner, outer, crop_px, centre_y=CENTRE_Y, slice_count=SLICE_COUNT):
+        """centre_y: the circle centre's y on the bar's canvas (lower on a
+        canvas moved down); slice_count: how many wedge slices."""
         self.inner, self.outer = inner, outer
+        self.centre_y, self.slice_count = centre_y, slice_count
         self.span_top = crop_px / PX_PER_UNIT
         self.span_bottom = (ART_HEIGHT - crop_px) / PX_PER_UNIT
         self.span = self.span_bottom - self.span_top
@@ -399,19 +472,19 @@ class Band:
     def high_radius(self, crop_y):
         """The band corner that is highest on a radial line: the outer one
         above the circle's centre line, the inner one below it."""
-        return self.outer if crop_y <= CENTRE_Y else self.inner
+        return self.outer if crop_y <= self.centre_y else self.inner
 
     def edge_angle(self, crop_y):
         """Angle (radians, up positive) of the radial edge whose highest point
         across the band sits on the crop line."""
         radius = self.high_radius(crop_y)
-        return math.asin(max(-1.0, min(1.0, (CENTRE_Y - crop_y) / radius)))
+        return math.asin(max(-1.0, min(1.0, (self.centre_y - crop_y) / radius)))
 
     def value_at(self, x_from_outer, y):
         """The bar value (0-1) at which the radial edge reaches this point."""
-        angle = math.atan2(CENTRE_Y - y, CENTRE_X - x_from_outer)
+        angle = math.atan2(self.centre_y - y, CENTRE_X - x_from_outer)
         radius = self.outer if angle >= 0 else self.inner
-        return (self.span_bottom - (CENTRE_Y - radius * math.sin(angle))) / self.span
+        return (self.span_bottom - (self.centre_y - radius * math.sin(angle))) / self.span
 
     def mask_line(self, slice_index, no_trim=False):
         """(x_ref, slope) in x-from-outer units: the slice's mask edge, below
@@ -423,16 +496,17 @@ class Band:
         seam's outer end (the dark notches seen in game without the overlap).
         no_trim uses the top seam's line there instead; above the centre line
         the middle line already clears the top seam."""
-        reference_crop = self.crop_line((slice_index + 0.5) / SLICE_COUNT)
-        if no_trim and reference_crop > CENTRE_Y:
-            reference_crop = self.crop_line((slice_index + 1) / SLICE_COUNT)
+        reference_crop = self.crop_line((slice_index + 0.5) / self.slice_count)
+        if no_trim and reference_crop > self.centre_y:
+            reference_crop = self.crop_line((slice_index + 1) / self.slice_count)
         angle = self.edge_angle(reference_crop)
         x_ref = CENTRE_X - self.high_radius(reference_crop) * math.cos(angle)
         return x_ref, math.tan(angle)
 
 
 # name: (zip member of the left fill and sheen stem, band, sides). Mana's art
-# is remapped inside the health arc first (see THIN_BARS).
+# is remapped inside the health arc first (see THIN_BARS), and the pet's bars
+# are remapped from it to theirs (see PET_BARS).
 SLICED_BARS = {
     "health": ("health", Band(560.0, 576.0, BAR_CROP_PX["health"]), ("left", "right")),
     "power": ("power", Band(579.0, 595.0, BAR_CROP_PX["power"]), ("left", "right")),
@@ -442,6 +516,15 @@ SLICED_BARS = {
              thin_bar_crop_px(THIN_BARS["mana"][:2])),
         ("left",),
     ),
+    **{
+        name: (
+            "mana",
+            Band(radii[0] / PX_PER_UNIT, radii[1] / PX_PER_UNIT, pet_canvas(radii)[1],
+                 centre_y=CENTRE_Y - pet_canvas(radii)[0] / PX_PER_UNIT, slice_count=PET_SLICE_COUNT),
+            ("left",),
+        )
+        for name, radii in PET_BARS.items()
+    },
 }
 
 
@@ -455,7 +538,7 @@ def add_dividers(rgba, band, side, dim_alpha=False):
     line just below each internal seam."""
     out = bytearray(rgba)
     width = DIVIDER_WIDTH_UNITS / band.span
-    seams = [index / SLICE_COUNT for index in range(1, SLICE_COUNT)]
+    seams = [index / band.slice_count for index in range(1, band.slice_count)]
     step = 1.0 / DIVIDER_SUPERSAMPLE
     total = DIVIDER_SUPERSAMPLE * DIVIDER_SUPERSAMPLE
     for py in range(ART_HEIGHT):
@@ -535,9 +618,9 @@ def write_slices(name, band, side, layers, smooth=False):
         for px in range(width)
     ]
     slices = []
-    for index in range(SLICE_COUNT):
-        low_value = index / SLICE_COUNT - overlap
-        high_value = (index + 1) / SLICE_COUNT if index < SLICE_COUNT - 1 else math.inf
+    for index in range(band.slice_count):
+        low_value = index / band.slice_count - overlap
+        high_value = (index + 1) / band.slice_count if index < band.slice_count - 1 else math.inf
         cut = {}
         rows = []
         for kind, art in layers.items():
@@ -572,7 +655,8 @@ def write_slices(name, band, side, layers, smooth=False):
 
 
 def write_slice_data(slice_sets):
-    """slice_sets: {lua table name: {bar name: placement}}."""
+    """slice_sets: {lua table name: {bar name: placement}}. Also writes the
+    pet bars' canvases (pet_canvas), for HUD.lua to place them."""
     lines = [
         "-- Generated by tools/import_design.py; do not edit by hand.",
         "-- Fill slices for the angled fill edge and segment dividers (see HUD.lua).",
@@ -585,6 +669,13 @@ def write_slice_data(slice_sets):
         "",
         f"ns.sliceMaskHeight = {MASK_HEIGHT_UNITS}",
     ]
+    lines.append("-- Bars on a canvas of their own, moved down by shiftY units, with their")
+    lines.append("-- fill and sheen inset by inset units at the top and bottom of it.")
+    lines.append("ns.barCanvas = {")
+    for name, radii in PET_BARS.items():
+        vshift, crop = pet_canvas(radii)
+        lines.append(f"\t{name} = {{ shiftY = {vshift / PX_PER_UNIT:.1f}, inset = {crop / PX_PER_UNIT:.1f} }},")
+    lines.append("}")
     for table, slices_by_bar in slice_sets.items():
         lines.append(f"ns.{table} = {{")
         for name, slices in slices_by_bar.items():
@@ -605,6 +696,9 @@ def sliced_bar_art(extract, stem, side_suffix, name):
     rgba = read_rgba(extract(f"{stem}_{side_suffix}"))
     if name == "mana":
         rgba = remap_band(rgba, DESIGN_MANA_RADII_PX, THIN_BARS["mana"][:2])
+    elif name in PET_BARS:
+        rgba = remap_band(rgba, DESIGN_MANA_RADII_PX, PET_BARS[name], ends=PET_ENDS,
+                          vshift=pet_canvas(PET_BARS[name])[0])
     return rgba
 
 
@@ -651,7 +745,7 @@ def main():
                 # The angled incoming-heal overlay sits on the player's health arc
                 # (HUD.lua explains why the target's cannot have one).
                 if name == "health" and side == "left":
-                    for index in range(SLICE_COUNT):
+                    for index in range(band.slice_count):
                         write_mask(band, side, index,
                                    OUT_DIR / f"{name}_mask_{side}_inverse_slice{index + 1:02d}.tga",
                                    smooth=True, inverse=True)

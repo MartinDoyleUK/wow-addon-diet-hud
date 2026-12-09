@@ -1,6 +1,6 @@
 -- /diethud diag: find out what this client allows, without ever printing a
 -- secret value. Reports:
---   1. which unit APIs return secrets, for player and target, right now;
+--   1. which unit APIs return secrets, for player, target and pet, right now;
 --   2. whether widgets (FontString, StatusBar) and the built-in number
 --      formatters accept a secret, and what they give back;
 --   3. which colour-curve and secret-helper APIs exist, and whether a colour
@@ -15,7 +15,7 @@
 
 local _, ns = ...
 
-local UNITS = { "player", "target" }
+local UNITS = { "player", "target", "pet" } -- the pet for its bars; run with one out
 local COMBAT_RERUN_DELAY = 1.5 -- seconds after entering combat
 local MAX_NAMES_LISTED = 40
 
@@ -736,7 +736,8 @@ local function RunNow(label)
 	Emit("|cffffff00diag (" .. label .. ")|r client " .. tostring(version) .. "." .. tostring(build)
 		.. ", in combat: " .. Describe(InCombatLockdown())
 		.. ", instance: " .. (inInstance and tostring(instanceType) or "none")
-		.. ", target exists: " .. Describe(UnitExists("target")))
+		.. ", target exists: " .. Describe(UnitExists("target"))
+		.. ", pet exists: " .. Describe(UnitExists("pet")))
 
 	Emit("Unit APIs:")
 	for _, unit in ipairs(UNITS) do
