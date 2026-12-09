@@ -226,7 +226,7 @@ THIN_BARS = {
 }
 THIN_BARS_ON_BOTH_SIDES = {"cast_outer"}  # the target's cast bar
 # The pet's bars, outside the player's power arc (579-595 units): (inner
-# radius, outer radius) in art pixels, 10 units wide, 8 units out from the
+# radius, outer radius) in art pixels, 10 units wide, 11 units out from the
 # power arc and the pack's 3 units apart. They run along the bottom third of
 # the player's bars: from the shared end line at the bottom (about 18.5
 # degrees below the centre line) up to a third of the way (PET_ENDS). At this
@@ -234,8 +234,8 @@ THIN_BARS_ON_BOTH_SIDES = {"cast_outer"}  # the target's cast bar
 # drawn on a canvas of its own moved down (pet_canvas). Auras.lua moves the
 # player's aura icons that sit beside them out past PET_BARS's outer radius.
 PET_BARS = {
-    "pet_health": (1206.0, 1226.0),  # 603-613 units
-    "pet_power": (1232.0, 1252.0),  # 616-626 units
+    "pet_health": (1212.0, 1232.0),  # 606-616 units
+    "pet_power": (1238.0, 1258.0),  # 619-629 units
 }
 END_ANGLE = math.asin(END_SIN)
 PET_ENDS = (-END_ANGLE, -END_ANGLE / 3)  # (bottom end, top end): angles, up positive

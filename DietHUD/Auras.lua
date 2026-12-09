@@ -45,14 +45,14 @@ countdownFont:SetTextColor(1, 1, 1)
 -- power arc, whose outer radius is 595: the ring's radius plus a small gap.
 -- While the player has a pet, the player's icons beside the pet's arcs move
 -- out past them; HUD.lua says when. The pet's arcs (PET_BARS and PET_ENDS in
--- the script) reach radius 626 and run along the bottom third of the
+-- the script) reach radius 629 and run along the bottom third of the
 -- player's bars: from the bars' shared end line (about 18.5 degrees below the
 -- centre line) up to a third of that angle below it.
 local CIRCLE_CENTRE_X, CIRCLE_CENTRE_Y = 644.5, 192
 local ICON_RING_RADIUS = ICON_SQUARE * 56 / 64 / 2
 local ICON_GAP = 3
 local ICON_RADIUS = 595 + ICON_GAP + ICON_RING_RADIUS
-local ICON_RADIUS_PAST_PET_BARS = 626 + ICON_GAP + ICON_RING_RADIUS
+local ICON_RADIUS_PAST_PET_BARS = 629 + ICON_GAP + ICON_RING_RADIUS
 local PET_BARS_TOP_ANGLE = -math.asin(365 / 1152) / 3 -- the bars' end line: sin 365/1152
 local FIRST_ICON_ANGLE = math.rad(16) -- above the circle's centre line; the power arc ends at 18.5
 local ICON_PITCH = 46 -- centre to centre, along the arc
