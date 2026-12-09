@@ -11,8 +11,8 @@ ns.sliceMaskHeight = 64
 -- Bars on a canvas of their own, moved down by shiftY units, with their
 -- fill and sheen inset by inset units at the top and bottom of it.
 ns.barCanvas = {
-	pet_health = { shiftY = 130.0, inset = 127.0 },
-	pet_power = { shiftY = 133.0, inset = 125.5 },
+	pet_health = { shiftY = 117.5, inset = 113.5 },
+	pet_power = { shiftY = 120.5, inset = 111.5 },
 }
 ns.slices = {
 	health = {
@@ -70,18 +70,20 @@ ns.slices = {
 		{ top = 15.50, bottom = 47.50, low = 0.90935, high = 1.00000 },
 	},
 	pet_health = {
-		{ top = 231.00, bottom = 263.00, low = -0.04615, high = 0.20000 },
-		{ top = 205.00, bottom = 237.00, low = 0.15385, high = 0.40000 },
-		{ top = 179.00, bottom = 211.00, low = 0.35385, high = 0.60000 },
-		{ top = 153.00, bottom = 185.00, low = 0.55385, high = 0.80000 },
-		{ top = 126.50, bottom = 158.50, low = 0.75769, high = 1.00385 },
+		{ top = 244.00, bottom = 276.00, low = -0.03503, high = 0.16879 },
+		{ top = 218.00, bottom = 250.00, low = 0.13057, high = 0.33439 },
+		{ top = 192.00, bottom = 224.00, low = 0.29618, high = 0.50000 },
+		{ top = 165.50, bottom = 197.50, low = 0.46497, high = 0.66879 },
+		{ top = 139.50, bottom = 171.50, low = 0.63057, high = 0.83439 },
+		{ top = 113.00, bottom = 145.00, low = 0.79936, high = 1.00318 },
 	},
 	pet_power = {
-		{ top = 232.00, bottom = 264.00, low = -0.04135, high = 0.19925 },
-		{ top = 205.00, bottom = 237.00, low = 0.16165, high = 0.40226 },
-		{ top = 178.50, bottom = 210.50, low = 0.36090, high = 0.60150 },
-		{ top = 152.00, bottom = 184.00, low = 0.56015, high = 0.80075 },
-		{ top = 124.50, bottom = 156.50, low = 0.76692, high = 1.00752 },
+		{ top = 245.50, bottom = 277.50, low = -0.03106, high = 0.16770 },
+		{ top = 218.50, bottom = 282.50, low = -0.06211, high = 0.33540 },
+		{ top = 192.00, bottom = 224.00, low = 0.30124, high = 0.50000 },
+		{ top = 165.00, bottom = 197.00, low = 0.46894, high = 0.66770 },
+		{ top = 138.00, bottom = 170.00, low = 0.63665, high = 0.83540 },
+		{ top = 111.00, bottom = 143.00, low = 0.80435, high = 1.00311 },
 	},
 }
 ns.smoothSlices = {
@@ -140,17 +142,19 @@ ns.smoothSlices = {
 		{ top = 15.50, bottom = 47.50, low = 0.90935, high = 1.00000 },
 	},
 	pet_health = {
-		{ top = 231.00, bottom = 263.00, low = -0.04615, high = 0.20000 },
-		{ top = 205.00, bottom = 237.00, low = 0.15385, high = 0.40000 },
-		{ top = 179.00, bottom = 211.00, low = 0.35385, high = 0.60000 },
-		{ top = 153.00, bottom = 185.00, low = 0.55385, high = 0.80000 },
-		{ top = 126.50, bottom = 158.50, low = 0.75769, high = 1.00385 },
+		{ top = 244.00, bottom = 276.00, low = -0.03503, high = 0.16879 },
+		{ top = 218.00, bottom = 250.00, low = 0.13057, high = 0.33439 },
+		{ top = 192.00, bottom = 224.00, low = 0.29618, high = 0.50000 },
+		{ top = 165.50, bottom = 197.50, low = 0.46497, high = 0.66879 },
+		{ top = 139.50, bottom = 171.50, low = 0.63057, high = 0.83439 },
+		{ top = 113.00, bottom = 145.00, low = 0.79936, high = 1.00318 },
 	},
 	pet_power = {
-		{ top = 232.00, bottom = 264.00, low = -0.04135, high = 0.19925 },
-		{ top = 205.00, bottom = 237.00, low = 0.16165, high = 0.40226 },
-		{ top = 178.50, bottom = 210.50, low = 0.36090, high = 0.60150 },
-		{ top = 152.00, bottom = 184.00, low = 0.56015, high = 0.80075 },
-		{ top = 124.50, bottom = 156.50, low = 0.76692, high = 1.00752 },
+		{ top = 245.50, bottom = 277.50, low = -0.03106, high = 0.16770 },
+		{ top = 218.50, bottom = 250.50, low = 0.13665, high = 0.33540 },
+		{ top = 192.00, bottom = 224.00, low = 0.30124, high = 0.50000 },
+		{ top = 165.00, bottom = 197.00, low = 0.46894, high = 0.66770 },
+		{ top = 138.00, bottom = 170.00, low = 0.63665, high = 0.83540 },
+		{ top = 111.00, bottom = 143.00, low = 0.80435, high = 1.00311 },
 	},
 }

@@ -44,16 +44,17 @@ countdownFont:SetTextColor(1, 1, 1)
 -- tools/import_design.py). Icon centres sit on a circle just outside the
 -- power arc, whose outer radius is 595: the ring's radius plus a small gap.
 -- While the player has a pet, the player's icons beside the pet's arcs move
--- out past them; HUD.lua says when. The pet's arcs (PET_BARS and PET_ENDS in
--- the script) reach radius 629 and run along the bottom third of the
--- player's bars: from the bars' shared end line (about 18.5 degrees below the
--- centre line) up to a third of that angle below it.
+-- out past them; HUD.lua says when. The pet's arcs (PET_BARS, PET_LENGTH and
+-- PET_ENDS in the script) reach radius 634.6 and run along the bottom 40% of
+-- the player's bars: from the bars' shared end line (about 18.5 degrees below
+-- the centre line) upwards, as a share of the angle the bars cover.
 local CIRCLE_CENTRE_X, CIRCLE_CENTRE_Y = 644.5, 192
 local ICON_RING_RADIUS = ICON_SQUARE * 56 / 64 / 2
 local ICON_GAP = 3
 local ICON_RADIUS = 595 + ICON_GAP + ICON_RING_RADIUS
-local ICON_RADIUS_PAST_PET_BARS = 629 + ICON_GAP + ICON_RING_RADIUS
-local PET_BARS_TOP_ANGLE = -math.asin(365 / 1152) / 3 -- the bars' end line: sin 365/1152
+local ICON_RADIUS_PAST_PET_BARS = 634.6 + ICON_GAP + ICON_RING_RADIUS
+local BAR_END_ANGLE = math.asin(365 / 1152) -- the bars' shared end line
+local PET_BARS_TOP_ANGLE = -BAR_END_ANGLE + 2 * BAR_END_ANGLE * 0.4 -- PET_LENGTH
 local FIRST_ICON_ANGLE = math.rad(16) -- above the circle's centre line; the power arc ends at 18.5
 local ICON_PITCH = 46 -- centre to centre, along the arc
 

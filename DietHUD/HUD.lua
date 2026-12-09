@@ -14,7 +14,7 @@
 -- each health arc as a paler extension above the fill. Key buffs and debuffs
 -- show as round icons outside the arcs (Auras.lua). While the player has a
 -- pet, two narrower arcs outside the player's power arc, along its bottom
--- third, show the pet's health and power; the player's aura icons beside
+-- 40%, show the pet's health and power; the player's aura icons beside
 -- them move out past them.
 --
 -- Each side has a cast bar. The player's sits just inside the mana arc while
@@ -630,7 +630,7 @@ local widgetsByUnit = {
 local comboPips = CreateComboPips()
 
 -- The pet's bars: health, then power, each a narrow arc with its own outline,
--- outside the player's power arc along its bottom third. No text, heal
+-- outside the player's power arc along its bottom 40%. No text, heal
 -- prediction or cast bar.
 local function CreatePetBar(barName)
 	local options = SliceOptions(barName)
