@@ -117,25 +117,29 @@ local SIDES = {
 
 -- Geometry ----------------------------------------------------------------------
 
--- Angle (radians, up positive) of the icon in place `index` on the circle
--- of the given radius: counted from the top down, or (the arc is the same top
--- and bottom) from the bottom up.
-local function IconAngle(index, fromBottom, radius)
-	local angle = FIRST_ICON_ANGLE - (index - 1) * ICON_PITCH / radius
+-- Angle (radians, up positive) of the icon in place `index` on its usual
+-- circle (ICON_RADIUS): counted from the top down, or (the arc is the same
+-- top and bottom) from the bottom up.
+local function IconAngle(index, fromBottom)
+	local angle = FIRST_ICON_ANGLE - (index - 1) * ICON_PITCH / ICON_RADIUS
 	return fromBottom and -angle or angle
 end
 
--- Canvas position (x in from the outer edge, y down from the top) of that icon.
+-- Canvas position (x in from the outer edge, y down from the top) of the icon
+-- in that place, on the circle of the given radius. The place's height comes
+-- from the usual radius: an icon moved out past the pet's arcs keeps it and
+-- moves sideways, because following its angle out would drop a bottom icon
+-- about 11 units, onto the text under the side.
 local function IconPosition(index, fromBottom, radius)
-	local angle = IconAngle(index, fromBottom, radius)
-	return CIRCLE_CENTRE_X - radius * math.cos(angle), CIRCLE_CENTRE_Y - radius * math.sin(angle)
+	local height = ICON_RADIUS * math.sin(IconAngle(index, fromBottom))
+	return CIRCLE_CENTRE_X - math.sqrt(radius * radius - height * height), CIRCLE_CENTRE_Y - height
 end
 
 -- True if the icon in this place, at its usual radius, would overlap the pet's
 -- arcs: any part of its ring (plus the gap) reaches below their top end.
 local function BesidePetBars(index, fromBottom)
 	local halfWidth = (ICON_RING_RADIUS + ICON_GAP) / ICON_RADIUS
-	return IconAngle(index, fromBottom, ICON_RADIUS) - halfWidth < PET_BARS_TOP_ANGLE
+	return IconAngle(index, fromBottom) - halfWidth < PET_BARS_TOP_ANGLE
 end
 
 -- Calls visit(aura, index, fromBottom) for every aura of a side.
