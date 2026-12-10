@@ -57,7 +57,8 @@ local BAR_INSET = { health = 9.5, power = 3.5, mana = 15.5, cast_outer = 15.5, c
 local BAR_SHIFT = { cast_inner = 16 }
 
 local TEXT_X = 196 -- text aligns here: right edge (player), left edge (target)
-local TEXT_BASELINES_Y = { -245, -265, -285 } -- health, power, then druid mana (player) or name (target)
+-- 25 units apart (1.25 em at FONT_SIZE): 20 left the lines almost touching.
+local TEXT_BASELINES_Y = { -245, -270, -295 } -- health, power, then druid mana (player) or name (target)
 local FONT_SIZE = 20
 local TEXT_DESCENT = 4 -- baseline to the bottom of the text, roughly 0.2 em
 
@@ -825,9 +826,10 @@ local function UpdateHealth(unit)
 	else
 		text:SetTextColor(unpack(HEALTH_TEXT_COLOUR))
 		if healthPercentScale then
-			text:SetFormattedText("%d (%d%%)", UnitHealth(unit), UnitHealthPercent(unit, true, healthPercentScale))
+			text:SetFormattedText("%d/%d (%d%%)", UnitHealth(unit), UnitHealthMax(unit),
+				UnitHealthPercent(unit, true, healthPercentScale))
 		else
-			text:SetFormattedText("%d", UnitHealth(unit))
+			text:SetFormattedText("%d/%d", UnitHealth(unit), UnitHealthMax(unit))
 		end
 	end
 	UpdatePowerTextShown(unit)
@@ -898,7 +900,7 @@ local function UpdateMana()
 		if widgets.mana.slices then
 			SetBarPercent(widgets.mana, UnitPowerPercent("player", MANA_POWER_TYPE, false, percentScale))
 		end
-		widgets.manaText:SetFormattedText("%d", UnitPower("player", MANA_POWER_TYPE))
+		widgets.manaText:SetFormattedText("%d/%d", UnitPower("player", MANA_POWER_TYPE), maxMana)
 	end
 end
 
@@ -924,7 +926,7 @@ local function UpdatePower(unit)
 	if widgets.power.slices then
 		SetBarPercent(widgets.power, UnitPowerPercent(unit, powerType, false, percentScale))
 	end
-	widgets.powerText:SetFormattedText("%d", UnitPower(unit, powerType))
+	widgets.powerText:SetFormattedText("%d/%d", UnitPower(unit, powerType), UnitPowerMax(unit, powerType))
 	if unit == "player" then
 		UpdateMana()
 		UpdateComboPoints() -- combo point changes arrive as player power events

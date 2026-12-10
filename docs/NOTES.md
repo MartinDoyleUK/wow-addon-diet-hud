@@ -171,3 +171,8 @@ Durable things learned while building DietHUD. Newest last.
 - **Events:** `RegisterUnitEvent` takes at most two units and the main frame already has player and target, so the pet's events (and `UNIT_PET`, for the owner) are on a frame of their own. A change in the pet's health or power also counts towards "recovering" (the 0.5 idle opacity).
 - **Not yet known:** which pet values are secret. The bars do not depend on it (every value goes straight to a widget, and `UnitPowerType` falls back to grey if secret), but `/diethud diag` now probes the pet as a third unit; run it with a pet out.
 - **Seen in game (2026-12-09), final layout:** the owner reloaded with a pet out and confirmed it looks right. The saved error log (`DietHUDDB.errors`, written on that session's reload) was empty. Not specifically checked: the bottom icons moving out while a pet is summoned or dismissed in combat; if they ever misplace or error there, start with `ns.SetPetBarsShown` in `Auras.lua`.
+
+## 2026-12-10: text spacing and current/maximum values
+
+- **The text lines were 20 units apart at a 20-unit font**, so with Barlow Condensed's ascenders and descenders the lines almost touched (seen in game). They are now 25 apart (`TEXT_BASELINES_Y`, 1.25 em). The third line moves down 10 units; nothing else sits below the canvases there.
+- **Health and power show current/maximum**, by request: `SetFormattedText("%d/%d (%d%%)", UnitHealth, UnitHealthMax, percent)` for health, `"%d/%d"` for power and druid mana, on both sides. The target's maximums are secret, the player's plain; `SetFormattedText` takes either, so the same format serves both.
