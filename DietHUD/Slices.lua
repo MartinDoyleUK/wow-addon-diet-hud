@@ -11,8 +11,8 @@ ns.sliceMaskHeight = 64
 -- Bars on a canvas of their own, moved down by shiftY units, with their
 -- fill and sheen inset by inset units at the top and bottom of it.
 ns.barCanvas = {
-	pet_health = { shiftY = 117.5, inset = 113.5 },
-	pet_power = { shiftY = 120.5, inset = 111.5 },
+	pet_health = { shiftY = 105.0, inset = 113.5 },
+	pet_power = { shiftY = 108.0, inset = 111.5 },
 }
 ns.slices = {
 	health = {
@@ -75,15 +75,15 @@ ns.slices = {
 		{ top = 192.00, bottom = 224.00, low = 0.29618, high = 0.50000 },
 		{ top = 165.50, bottom = 197.50, low = 0.46497, high = 0.66879 },
 		{ top = 139.50, bottom = 171.50, low = 0.63057, high = 0.83439 },
-		{ top = 113.00, bottom = 145.00, low = 0.79936, high = 1.00318 },
+		{ top = 112.50, bottom = 144.50, low = 0.80255, high = 1.00637 },
 	},
 	pet_power = {
 		{ top = 245.50, bottom = 277.50, low = -0.03106, high = 0.16770 },
-		{ top = 218.50, bottom = 282.50, low = -0.06211, high = 0.33540 },
+		{ top = 218.50, bottom = 250.50, low = 0.13665, high = 0.33540 },
 		{ top = 192.00, bottom = 224.00, low = 0.30124, high = 0.50000 },
 		{ top = 165.00, bottom = 197.00, low = 0.46894, high = 0.66770 },
-		{ top = 138.00, bottom = 170.00, low = 0.63665, high = 0.83540 },
-		{ top = 111.00, bottom = 143.00, low = 0.80435, high = 1.00311 },
+		{ top = 138.50, bottom = 170.50, low = 0.63354, high = 0.83230 },
+		{ top = 110.50, bottom = 142.50, low = 0.80745, high = 1.00621 },
 	},
 }
 ns.smoothSlices = {
@@ -147,14 +147,14 @@ ns.smoothSlices = {
 		{ top = 192.00, bottom = 224.00, low = 0.29618, high = 0.50000 },
 		{ top = 165.50, bottom = 197.50, low = 0.46497, high = 0.66879 },
 		{ top = 139.50, bottom = 171.50, low = 0.63057, high = 0.83439 },
-		{ top = 113.00, bottom = 145.00, low = 0.79936, high = 1.00318 },
+		{ top = 112.50, bottom = 144.50, low = 0.80255, high = 1.00637 },
 	},
 	pet_power = {
 		{ top = 245.50, bottom = 277.50, low = -0.03106, high = 0.16770 },
 		{ top = 218.50, bottom = 250.50, low = 0.13665, high = 0.33540 },
 		{ top = 192.00, bottom = 224.00, low = 0.30124, high = 0.50000 },
 		{ top = 165.00, bottom = 197.00, low = 0.46894, high = 0.66770 },
-		{ top = 138.00, bottom = 170.00, low = 0.63665, high = 0.83540 },
-		{ top = 111.00, bottom = 143.00, low = 0.80435, high = 1.00311 },
+		{ top = 138.50, bottom = 170.50, low = 0.63354, high = 0.83230 },
+		{ top = 110.50, bottom = 142.50, low = 0.80745, high = 1.00621 },
 	},
 }

@@ -32,10 +32,10 @@ Adjustments made on the way:
    cannot split across slices.
 7. Two pet arcs (health, then power) are added outside the player's power
    arc, built from the mana art the same way. They are 80% of the player's
-   bars' width and 40% of their length, ending on the shared end line at the
-   bottom (PET_LENGTH, PET_ENDS). Each is drawn on a canvas of its own, moved down
-   so the arc sits in its middle, because at their radius the shared end
-   line's outer corner is below the canvas's bottom. They are sliced like the
+   bars' width and 40% of their length, their lowest point level with the
+   power arc's (PET_LENGTH, PET_ENDS). Each is drawn on a canvas of its own,
+   moved down so the arc sits in its middle, because at their radius the
+   bottom corner is below the canvas's bottom. They are sliced like the
    mana arc, with fewer slices.
 
 Needs ImageMagick's `convert`. Run from the repository root:
@@ -228,20 +228,26 @@ THIN_BARS_ON_BOTH_SIDES = {"cast_outer"}  # the target's cast bar
 # The pet's bars, outside the player's power arc (579-595 units): (inner
 # radius, outer radius) in art pixels, each 80% of the player's bars' width
 # (12.8 of 16 units), 11 units out from the power arc and the pack's 3 units
-# apart. They run along the bottom PET_LENGTH of the player's bars (as a share
-# of the angle they cover): from the shared end line at the bottom (about
-# 18.5 degrees below the centre line) upwards (PET_ENDS). At this radius the
-# shared end line's outer corner is below the canvas, so each is drawn on a
-# canvas of its own moved down (pet_canvas). Auras.lua moves the player's aura
-# icons that sit beside them out past PET_BARS's outer radius; keep its
-# numbers in step with these.
+# apart. They run PET_LENGTH of the player's bars' length (as a share of the
+# angle the bars cover) upwards from a shared bottom end line (PET_ENDS),
+# set so their lowest point (pet_power's outer corner) is level with the
+# lowest point of the player's bars (the power arc's outer corner). Ending
+# them on the bars' own end line put them about 12.5 units lower, crowding
+# the text beneath. At this radius the bottom corner is still below the
+# canvas, so each is drawn on a canvas of its own moved down (pet_canvas).
+# Auras.lua moves the player's aura icons that sit beside them out past
+# PET_BARS's outer radius and works out their top end; keep its numbers in
+# step with these.
 PET_BARS = {
     "pet_health": (1212.0, 1237.6),  # 606-618.8 units
     "pet_power": (1243.6, 1269.2),  # 621.8-634.6 units
 }
 PET_LENGTH = 0.4
 END_ANGLE = math.asin(END_SIN)
-PET_ENDS = (-END_ANGLE, -END_ANGLE + 2 * END_ANGLE * PET_LENGTH)  # (bottom end, top end): angles, up positive
+POWER_OUTER_RADIUS_PX = 1190.0  # the player's power arc, 595 units
+PET_OUTER_RADIUS_PX = max(outer for _, outer in PET_BARS.values())
+PET_BOTTOM_ANGLE = -math.asin(POWER_OUTER_RADIUS_PX * END_SIN / PET_OUTER_RADIUS_PX)
+PET_ENDS = (PET_BOTTOM_ANGLE, PET_BOTTOM_ANGLE + 2 * END_ANGLE * PET_LENGTH)  # (bottom end, top end): angles, up positive
 PET_SLICE_COUNT = 6  # about the player's bars' divider spacing (16 over the full length)
 OUTLINE_DARK_WIDTH, OUTLINE_DARK_ALPHA = 5.0, 0.85  # the pack's outline: black under grey
 OUTLINE_LIGHT_WIDTH, OUTLINE_LIGHT_GREY = 3.0, 0x6B

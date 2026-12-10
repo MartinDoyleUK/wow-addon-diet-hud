@@ -13,9 +13,9 @@
 -- middle, between the two sides, under the character. Incoming heals show on
 -- each health arc as a paler extension above the fill. Key buffs and debuffs
 -- show as round icons outside the arcs (Auras.lua). While the player has a
--- pet, two narrower arcs outside the player's power arc, along its bottom
--- 40%, show the pet's health and power; the player's aura icons beside
--- them move out past them.
+-- pet, two narrower arcs outside the player's power arc, 40% of its length
+-- and level with it at the bottom, show the pet's health and power; the
+-- player's aura icons beside them move out past them.
 --
 -- Each side has a cast bar. The player's sits just inside the mana arc while
 -- that shows, otherwise in its place; the target's sits just inside its
@@ -630,8 +630,8 @@ local widgetsByUnit = {
 local comboPips = CreateComboPips()
 
 -- The pet's bars: health, then power, each a narrow arc with its own outline,
--- outside the player's power arc along its bottom 40%. No text, heal
--- prediction or cast bar.
+-- outside the player's power arc, 40% of its length and level with it at
+-- the bottom. No text, heal prediction or cast bar.
 local function CreatePetBar(barName)
 	local options = SliceOptions(barName)
 	options.outline = true
@@ -825,9 +825,10 @@ local function UpdateHealth(unit)
 	else
 		text:SetTextColor(unpack(HEALTH_TEXT_COLOUR))
 		if healthPercentScale then
-			text:SetFormattedText("%d (%d%%)", UnitHealth(unit), UnitHealthPercent(unit, true, healthPercentScale))
+			text:SetFormattedText("%d / %d (%d%%)", UnitHealth(unit), UnitHealthMax(unit),
+				UnitHealthPercent(unit, true, healthPercentScale))
 		else
-			text:SetFormattedText("%d", UnitHealth(unit))
+			text:SetFormattedText("%d / %d", UnitHealth(unit), UnitHealthMax(unit))
 		end
 	end
 	UpdatePowerTextShown(unit)
@@ -898,7 +899,7 @@ local function UpdateMana()
 		if widgets.mana.slices then
 			SetBarPercent(widgets.mana, UnitPowerPercent("player", MANA_POWER_TYPE, false, percentScale))
 		end
-		widgets.manaText:SetFormattedText("%d", UnitPower("player", MANA_POWER_TYPE))
+		widgets.manaText:SetFormattedText("%d / %d", UnitPower("player", MANA_POWER_TYPE), maxMana)
 	end
 end
 
@@ -924,7 +925,7 @@ local function UpdatePower(unit)
 	if widgets.power.slices then
 		SetBarPercent(widgets.power, UnitPowerPercent(unit, powerType, false, percentScale))
 	end
-	widgets.powerText:SetFormattedText("%d", UnitPower(unit, powerType))
+	widgets.powerText:SetFormattedText("%d / %d", UnitPower(unit, powerType), UnitPowerMax(unit, powerType))
 	if unit == "player" then
 		UpdateMana()
 		UpdateComboPoints() -- combo point changes arrive as player power events
