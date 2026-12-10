@@ -825,10 +825,10 @@ local function UpdateHealth(unit)
 	else
 		text:SetTextColor(unpack(HEALTH_TEXT_COLOUR))
 		if healthPercentScale then
-			text:SetFormattedText("%d/%d (%d%%)", UnitHealth(unit), UnitHealthMax(unit),
+			text:SetFormattedText("%d / %d (%d%%)", UnitHealth(unit), UnitHealthMax(unit),
 				UnitHealthPercent(unit, true, healthPercentScale))
 		else
-			text:SetFormattedText("%d/%d", UnitHealth(unit), UnitHealthMax(unit))
+			text:SetFormattedText("%d / %d", UnitHealth(unit), UnitHealthMax(unit))
 		end
 	end
 	UpdatePowerTextShown(unit)
@@ -899,7 +899,7 @@ local function UpdateMana()
 		if widgets.mana.slices then
 			SetBarPercent(widgets.mana, UnitPowerPercent("player", MANA_POWER_TYPE, false, percentScale))
 		end
-		widgets.manaText:SetFormattedText("%d/%d", UnitPower("player", MANA_POWER_TYPE), maxMana)
+		widgets.manaText:SetFormattedText("%d / %d", UnitPower("player", MANA_POWER_TYPE), maxMana)
 	end
 end
 
@@ -925,7 +925,7 @@ local function UpdatePower(unit)
 	if widgets.power.slices then
 		SetBarPercent(widgets.power, UnitPowerPercent(unit, powerType, false, percentScale))
 	end
-	widgets.powerText:SetFormattedText("%d/%d", UnitPower(unit, powerType), UnitPowerMax(unit, powerType))
+	widgets.powerText:SetFormattedText("%d / %d", UnitPower(unit, powerType), UnitPowerMax(unit, powerType))
 	if unit == "player" then
 		UpdateMana()
 		UpdateComboPoints() -- combo point changes arrive as player power events
