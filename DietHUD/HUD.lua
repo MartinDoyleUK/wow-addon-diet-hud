@@ -13,9 +13,9 @@
 -- middle, between the two sides, under the character. Incoming heals show on
 -- each health arc as a paler extension above the fill. Key buffs and debuffs
 -- show as round icons outside the arcs (Auras.lua). While the player has a
--- pet, two narrower arcs outside the player's power arc, along its bottom
--- 40%, show the pet's health and power; the player's aura icons beside
--- them move out past them.
+-- pet, two narrower arcs outside the player's power arc, 40% of its length
+-- and level with it at the bottom, show the pet's health and power; the
+-- player's aura icons beside them move out past them.
 --
 -- Each side has a cast bar. The player's sits just inside the mana arc while
 -- that shows, otherwise in its place; the target's sits just inside its
@@ -57,8 +57,7 @@ local BAR_INSET = { health = 9.5, power = 3.5, mana = 15.5, cast_outer = 15.5, c
 local BAR_SHIFT = { cast_inner = 16 }
 
 local TEXT_X = 196 -- text aligns here: right edge (player), left edge (target)
--- 25 units apart (1.25 em at FONT_SIZE): 20 left the lines almost touching.
-local TEXT_BASELINES_Y = { -245, -270, -295 } -- health, power, then druid mana (player) or name (target)
+local TEXT_BASELINES_Y = { -245, -265, -285 } -- health, power, then druid mana (player) or name (target)
 local FONT_SIZE = 20
 local TEXT_DESCENT = 4 -- baseline to the bottom of the text, roughly 0.2 em
 
@@ -631,8 +630,8 @@ local widgetsByUnit = {
 local comboPips = CreateComboPips()
 
 -- The pet's bars: health, then power, each a narrow arc with its own outline,
--- outside the player's power arc along its bottom 40%. No text, heal
--- prediction or cast bar.
+-- outside the player's power arc, 40% of its length and level with it at
+-- the bottom. No text, heal prediction or cast bar.
 local function CreatePetBar(barName)
 	local options = SliceOptions(barName)
 	options.outline = true
