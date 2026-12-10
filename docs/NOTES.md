@@ -183,3 +183,4 @@ Durable things learned while building DietHUD. Newest last.
 
 - **A standing buff overlapped the health text** with a pet out (seen in game, warlock with a pet). Icons beside the pet's arcs moved out along their own angle, from radius about 620 to 659.5, and at 16 degrees below the centre line that also drops them about 11 units: the bottom icon's ring reached about 395.7 units down the canvas, where the text starts (the wider current/maximum text now reaches under it too).
 - **They now move sideways instead:** `IconPosition` takes each place's height from the usual radius and only its x from the larger one, so the bottom ring stays at about 384.7, as without a pet, roughly 11 units above the text. The radial clearance from the pet's arcs is unchanged (the ring centre is still at radius 659.5).
+- **Seen in game (2026-12-10):** the owner reloaded with a pet out and the bottom buff up, and confirmed the icon now sits clear of the text.
