@@ -184,3 +184,9 @@ Durable things learned while building DietHUD. Newest last.
 - **A standing buff overlapped the health text** with a pet out (seen in game, warlock with a pet). Icons beside the pet's arcs moved out along their own angle, from radius about 620 to 659.5, and at 16 degrees below the centre line that also drops them about 11 units: the bottom icon's ring reached about 395.7 units down the canvas, where the text starts (the wider current/maximum text now reaches under it too).
 - **They now move sideways instead:** `IconPosition` takes each place's height from the usual radius and only its x from the larger one, so the bottom ring stays at about 384.7, as without a pet, roughly 11 units above the text. The radial clearance from the pet's arcs is unchanged (the ring centre is still at radius 659.5).
 - **Seen in game (2026-12-10):** the owner reloaded with a pet out and the bottom buff up, and confirmed the icon now sits clear of the text.
+
+## 2026-12-11: target level
+
+- **The target's level goes in front of its name** (`60 Name`), by request ("whatever the norm is"): the default target frame shows the level apart from the name, and unit frame addons that join them put the level first. It is coloured with the game's own difficulty colour for you (`GetCreatureDifficultyColor`, falling back to `GetQuestDifficultyColor`), as a `|cff...|r` escape so the name keeps its class or reaction colour from `SetTextColor`. `+` marks an elite or rare elite (`UnitClassification`), `??` a level the game hides (`UnitLevel` below 1), coloured as ten levels above you. Dead targets get no level colour, so the whole line greys out.
+- `UnitLevel` and `UnitName` are plain (the first diag); everything is still checked with `ns.IsSecret` first, and a secret name is shown alone rather than joined to the level.
+- **Events:** `UNIT_LEVEL` (the target's level, or the player's, which changes the colour) and `UNIT_CLASSIFICATION_CHANGED`.
