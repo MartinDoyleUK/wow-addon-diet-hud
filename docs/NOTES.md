@@ -191,3 +191,4 @@ Durable things learned while building DietHUD. Newest last.
 - `UnitLevel` and `UnitName` are plain (the first diag); everything is still checked with `ns.IsSecret` first, and a secret name is shown alone rather than joined to the level.
 - **Events:** `UNIT_LEVEL` (the target's level, or the player's, which changes the colour) and `UNIT_CLASSIFICATION_CHANGED`.
 - **The player's own level and name** were added on the same request's follow-up, under the player's figures, with the same `UpdateName` and colours (their own level rates yellow, as level with themselves). The name takes the third line, or a fourth (`TEXT_BASELINES_Y` gained -305) while druid mana holds the third; `UpdateMana` moves it when the mana line comes or goes.
+- **Seen in game (2026-12-11):** the owner reloaded and confirmed both the target's and their own level and name lines look right.
