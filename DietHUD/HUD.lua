@@ -57,7 +57,9 @@ local BAR_INSET = { health = 9.5, power = 3.5, mana = 15.5, cast_outer = 15.5, c
 local BAR_SHIFT = { cast_inner = 16 }
 
 local TEXT_X = 196 -- text aligns here: right edge (player), left edge (target)
-local TEXT_BASELINES_Y = { -245, -265, -285 } -- health, power, then druid mana (player) or name (target)
+-- Health, power, then the name: the player's moves down to the fourth line
+-- while druid mana takes the third.
+local TEXT_BASELINES_Y = { -245, -265, -285, -305 }
 local FONT_SIZE = 20
 local TEXT_DESCENT = 4 -- baseline to the bottom of the text, roughly 0.2 em
 
@@ -605,6 +607,7 @@ local function CreateUnitWidgets(side, sideName, isPlayer)
 		SetBarShown(widgets.castInner, false)
 		widgets.manaText = CreateText(side, sideName, 3)
 		widgets.manaText:SetTextColor(unpack(POWER_COLOURS.MANA.text))
+		widgets.nameText = CreateText(side, sideName, 4) -- under the mana text, as manaShown starts true
 	else
 		widgets.nameText = CreateText(side, sideName, 3)
 	end
@@ -768,10 +771,11 @@ local function UpdateHealPrediction(unit)
 	heal.clip:Show()
 end
 
--- Target only: the name on the third text line, coloured by class (players)
--- or reaction, and greyed out when dead. UnitName and the colour inputs are
--- plain on Forever; a secret name would still go straight to SetText, and a
--- secret colour input falls back to the neutral text colour.
+-- The level and name under each side's figures, the name coloured by class
+-- (players) or reaction, and greyed out when dead. UnitName,
+-- UnitLevel and the colour inputs are plain on Forever; a secret name would
+-- still go straight to SetText (without the level), and a secret colour
+-- input falls back to the neutral text colour.
 local function NameColour(unit)
 	if IsPlainTrue(UnitIsDeadOrGhost(unit)) then
 		return DEAD_TEXT_COLOUR
@@ -797,12 +801,53 @@ local function NameColour(unit)
 	return FRIENDLY_NAME_COLOUR
 end
 
+-- A 0-1 colour channel as a byte, for a |cff colour escape.
+local function ColourByte(channel)
+	return math.floor(math.min(math.max(channel, 0), 1) * 255 + 0.5)
+end
+
+-- A unit's level, put in front of its name as most unit frames do: in
+-- the game's difficulty colour for you (grey to red), "+" for an elite, "??"
+-- when it is too high to show. Empty if the level is secret or missing; no
+-- colour of its own when dead, so it greys out with the name.
+local function LevelPrefix(unit)
+	local level = UnitLevel(unit)
+	if ns.IsSecret(level) or type(level) ~= "number" then
+		return ""
+	end
+	local label = level > 0 and tostring(level) or "??"
+	local classification = UnitClassification and UnitClassification(unit)
+	if not ns.IsSecret(classification) and (classification == "elite" or classification == "rareelite") then
+		label = label .. "+"
+	end
+	if IsPlainTrue(UnitIsDeadOrGhost(unit)) then
+		return label .. " "
+	end
+	local difficultyColour = GetCreatureDifficultyColor or GetQuestDifficultyColor
+	local playerLevel = UnitLevel("player")
+	if type(difficultyColour) ~= "function" or ns.IsSecret(playerLevel) or type(playerLevel) ~= "number" then
+		return label .. " "
+	end
+	-- "??" means far above you: rate it as ten levels up, which is red.
+	local colour = difficultyColour(level > 0 and level or playerLevel + 10)
+	if type(colour) ~= "table" or type(colour.r) ~= "number" or type(colour.g) ~= "number"
+		or type(colour.b) ~= "number" then
+		return label .. " "
+	end
+	return ("|cff%02x%02x%02x%s|r "):format(ColourByte(colour.r), ColourByte(colour.g), ColourByte(colour.b), label)
+end
+
 local function UpdateName(unit)
 	local nameText = widgetsByUnit[unit].nameText
 	if not nameText then
 		return
 	end
-	nameText:SetText(UnitName(unit))
+	local name = UnitName(unit)
+	if ns.IsSecret(name) then
+		nameText:SetText(name) -- a secret cannot be joined to the level
+	else
+		nameText:SetText(LevelPrefix(unit) .. (name or ""))
+	end
 	nameText:SetTextColor(unpack(NameColour(unit)))
 end
 
@@ -892,6 +937,7 @@ local function UpdateMana()
 	if shown ~= widgets.manaShown then
 		widgets.manaShown = shown
 		ns.Safe("cast bar", UpdateCast, "player") -- the cast bar changes lane with the mana arc
+		PlaceText(widgets.nameText, leftSide, "left", shown and 4 or 3) -- the name sits under the mana text
 	end
 	if shown then
 		SetBarRange(widgets.mana, maxMana)
@@ -1035,6 +1081,15 @@ local UNIT_EVENTS = {
 	UNIT_MAXPOWER = UpdatePower,
 	UNIT_NAME_UPDATE = UpdateName,
 	UNIT_FACTION = UpdateName, -- reaction changes (a mob turning hostile, duels)
+	UNIT_CLASSIFICATION_CHANGED = UpdateName,
+	-- The player's level also changes the target's level colour, and the
+	-- target's can change while targeted.
+	UNIT_LEVEL = function()
+		UpdateName("player")
+		if UnitExists("target") then
+			UpdateName("target")
+		end
+	end,
 	UNIT_DISPLAYPOWER = function(unit)
 		UpdatePowerStyle(unit)
 		UpdatePower(unit)
