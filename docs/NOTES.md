@@ -192,3 +192,10 @@ Durable things learned while building DietHUD. Newest last.
 - **Events:** `UNIT_LEVEL` (the target's level, or the player's, which changes the colour) and `UNIT_CLASSIFICATION_CHANGED`.
 - **The player's own level and name** were added on the same request's follow-up, under the player's figures, with the same `UpdateName` and colours (their own level rates yellow, as level with themselves). The name takes the third line, or a fourth (`TEXT_BASELINES_Y` gained -305) while druid mana holds the third; `UpdateMana` moves it when the mana line comes or goes.
 - **Seen in game (2026-12-11):** the owner reloaded and confirmed both the target's and their own level and name lines look right.
+
+## 2026-12-15: aura lists by class; warlock debuffs
+
+- **The aura lists are now per class** (`byClass` in `Auras.lua`, keyed by `UnitClass`'s English token, which the first diag showed is plain). Places are fixed per spell, so one list shared by every class would leave a druid's places empty on a warlock and the other way round. The standing buffs (Mark of the Wild, Thorns) stay shared, since anyone can carry them. A class with nothing on a side gets no container there.
+- **One slot can stand for several spells.** A slot's `includeSpellIDs` is a set and the slot shows the aura it picks from the matches, so spells that cannot be up together share a place: a warlock's curses (one curse per warlock on a target), and the warlock's crowd control at the bottom. The icon shows which spell it is.
+- **Warlock target list:** Corruption, the curse, Immolate, Siphon Life, Shadow Vulnerability (Improved Shadow Bolt's proc, listed by ID only), and the crowd control at the bottom. Drain Life, Drain Soul and Drain Mana are left out: they are channels, and the cast bar already shows them. Pet spells (Seduction, Spell Lock) are left out: their caster is the pet, which the `PLAYER` filter excludes.
+- **Not yet seen in game.** Whether the engine shows the curse slot correctly for every curse, and whether the IDs listed for ranks you do not know yet are right, are unchecked; the spellbook name lookup covers the ranks you know.

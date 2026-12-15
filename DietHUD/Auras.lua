@@ -3,6 +3,7 @@
 -- top down, standing buffs from the bottom up.
 --   left (player):  chosen buffs on you;
 --   right (target): chosen debuffs of yours on the target.
+-- The lists depend on the player's class (see SIDES).
 --
 -- Lua may not read aura data while the client keeps auras secret (in combat:
 -- C_UnitAuras errors), so nothing here reads an aura. Each side has an engine
@@ -60,30 +61,38 @@ local FIRST_ICON_ANGLE = math.rad(16) -- above the circle's centre line; the pow
 local ICON_PITCH = 46 -- centre to centre, along the arc
 
 -- Which auras to show: each side's `auras` from the top place down, and its
--- `bottomAuras` from the bottom place up. `names` are looked up in the
--- spellbook, so the rank you know now is always covered; `ids` list every rank
--- (and auras that are not spellbook spells, such as procs), because an aura
--- filter takes spell IDs only.
+-- `bottomAuras` from the bottom place up. A side's `byClass` entry for the
+-- player's class (UnitClass's English token) replaces either list; a class
+-- with no entry gets the side's own lists, if any. `names` are looked up in
+-- the spellbook, so the rank you know now is always covered; `ids` list every
+-- rank (and auras that are not spellbook spells, such as procs), because an
+-- aura filter takes spell IDs only. One entry can cover several spells: its
+-- slot shows whichever of them is up, which suits spells that cannot be up
+-- together, such as a warlock's curses (one per warlock on a target).
 local SIDES = {
 	left = {
 		unit = "player",
 		filter = "HELPFUL",
-		auras = {
-			{ key = "TigersFury", names = { "Tiger's Fury" }, ids = { 5217, 6793, 9845, 9846 } },
-			{ key = "Clearcasting", names = {}, ids = { 16870 } }, -- the Omen of Clarity proc
-			{
-				key = "Rejuvenation",
-				names = { "Rejuvenation" },
-				ids = { 774, 1058, 1430, 2090, 2091, 3627, 8910, 9839, 9840, 9841, 25299 },
-			},
-			{
-				key = "Regrowth",
-				names = { "Regrowth" },
-				ids = { 8936, 8938, 8939, 8940, 8941, 9750, 9856, 9857, 9858 },
+		byClass = {
+			DRUID = {
+				auras = {
+					{ key = "TigersFury", names = { "Tiger's Fury" }, ids = { 5217, 6793, 9845, 9846 } },
+					{ key = "Clearcasting", names = {}, ids = { 16870 } }, -- the Omen of Clarity proc
+					{
+						key = "Rejuvenation",
+						names = { "Rejuvenation" },
+						ids = { 774, 1058, 1430, 2090, 2091, 3627, 8910, 9839, 9840, 9841, 25299 },
+					},
+					{
+						key = "Regrowth",
+						names = { "Regrowth" },
+						ids = { 8936, 8938, 8939, 8940, 8941, 9750, 9856, 9857, 9858 },
+					},
+				},
 			},
 		},
 		-- The standing buffs, out of the way at the bottom: a gap there means
-		-- one has dropped.
+		-- one has dropped. A druid's, but any class can carry them.
 		bottomAuras = {
 			{
 				key = "MarkOfTheWild",
@@ -96,24 +105,106 @@ local SIDES = {
 	right = {
 		unit = "target",
 		filter = "HARMFUL|PLAYER",
-		auras = {
-			{ key = "Rake", names = { "Rake" }, ids = { 1822, 1823, 1824, 9904 } },
-			{ key = "Rip", names = { "Rip" }, ids = { 1079, 9492, 9493, 9752, 9894, 9896 } },
-			{
-				key = "FaerieFire",
-				names = { "Faerie Fire", "Faerie Fire (Feral)" },
-				ids = { 770, 778, 9749, 9907, 16857, 17390, 17391, 17392 },
+		byClass = {
+			DRUID = {
+				auras = {
+					{ key = "Rake", names = { "Rake" }, ids = { 1822, 1823, 1824, 9904 } },
+					{ key = "Rip", names = { "Rip" }, ids = { 1079, 9492, 9493, 9752, 9894, 9896 } },
+					{
+						key = "FaerieFire",
+						names = { "Faerie Fire", "Faerie Fire (Feral)" },
+						ids = { 770, 778, 9749, 9907, 16857, 17390, 17391, 17392 },
+					},
+					{
+						key = "DemoralizingRoar",
+						names = { "Demoralizing Roar" },
+						ids = { 99, 1735, 9490, 9747, 9898 },
+					},
+					{
+						key = "Moonfire",
+						names = { "Moonfire" },
+						ids = { 8921, 8924, 8925, 8926, 8927, 8928, 8929, 9833, 9834, 9835 },
+					},
+					{ key = "Pounce", names = { "Pounce" }, ids = { 9005, 9823, 9827, 9007, 9824, 9826 } }, -- stun and bleed
+				},
 			},
-			{ key = "DemoralizingRoar", names = { "Demoralizing Roar" }, ids = { 99, 1735, 9490, 9747, 9898 } },
-			{
-				key = "Moonfire",
-				names = { "Moonfire" },
-				ids = { 8921, 8924, 8925, 8926, 8927, 8928, 8929, 9833, 9834, 9835 },
+			WARLOCK = {
+				auras = {
+					{
+						key = "Corruption",
+						names = { "Corruption" },
+						ids = { 172, 6222, 6223, 7648, 11671, 11672, 25311 },
+					},
+					{
+						key = "Curse", -- whichever one curse is up: a warlock has one per target
+						names = {
+							"Curse of Agony",
+							"Curse of Doom",
+							"Curse of Weakness",
+							"Curse of Recklessness",
+							"Curse of the Elements",
+							"Curse of Shadow",
+							"Curse of Tongues",
+							"Curse of Exhaustion",
+						},
+						ids = {
+							980, 1014, 6217, 11711, 11712, 11713, -- Agony
+							603, -- Doom
+							702, 1108, 6205, 7646, 11707, 11708, -- Weakness
+							704, 7658, 7659, 11717, -- Recklessness
+							1490, 11721, 11722, -- the Elements
+							17862, 17937, -- Shadow
+							1714, 11719, -- Tongues
+							18223, -- Exhaustion
+						},
+					},
+					{
+						key = "Immolate",
+						names = { "Immolate" },
+						ids = { 348, 707, 1094, 2941, 11665, 11667, 11668, 25309 },
+					},
+					{ key = "SiphonLife", names = { "Siphon Life" }, ids = { 18265, 18879, 18880, 18881 } },
+					-- Improved Shadow Bolt's proc on the target: not a spellbook spell.
+					{ key = "ShadowVulnerability", names = {}, ids = { 17794, 17797, 17798, 17799, 17800 } },
+				},
+				-- Crowd control, at the bottom: whichever is up, with its time left.
+				bottomAuras = {
+					{
+						key = "Control",
+						names = { "Fear", "Howl of Terror", "Death Coil", "Banish", "Enslave Demon" },
+						ids = {
+							5782, 6213, 6215, -- Fear
+							5484, 17928, -- Howl of Terror
+							6789, 17925, 17926, -- Death Coil
+							710, 18647, -- Banish
+							1098, 11725, 11726, -- Enslave Demon
+						},
+					},
+				},
 			},
-			{ key = "Pounce", names = { "Pounce" }, ids = { 9005, 9823, 9827, 9007, 9824, 9826 } }, -- stun and bleed
 		},
 	},
 }
+
+-- A side's lists for the player's class; nil if it shows nothing for them.
+local function SideAuras(spec, classToken)
+	local classLists = spec.byClass and classToken and spec.byClass[classToken] or {}
+	local auras = classLists.auras or spec.auras or {}
+	local bottomAuras = classLists.bottomAuras or spec.bottomAuras or {}
+	if #auras == 0 and #bottomAuras == 0 then
+		return nil
+	end
+	return { unit = spec.unit, filter = spec.filter, auras = auras, bottomAuras = bottomAuras }
+end
+
+-- The player's class token (such as "WARLOCK"), or nil if it cannot be read.
+local function PlayerClassToken()
+	local _, classToken = UnitClass("player")
+	if ns.IsSecret(classToken) or type(classToken) ~= "string" then
+		return nil
+	end
+	return classToken
+end
 
 -- Geometry ----------------------------------------------------------------------
 
@@ -147,7 +238,7 @@ local function ForEachAura(spec, visit)
 	for index, aura in ipairs(spec.auras) do
 		visit(aura, index, false)
 	end
-	for index, aura in ipairs(spec.bottomAuras or {}) do
+	for index, aura in ipairs(spec.bottomAuras) do
 		visit(aura, index, true)
 	end
 end
@@ -230,7 +321,7 @@ end
 
 -- Containers --------------------------------------------------------------------
 
-local containers = {} -- sideName -> { container, ids = { [aura key] = id set }, anchors }
+local containers = {} -- sideName -> { container, spec, ids = { [aura key] = id set }, anchors }
 local unavailableReported = false
 local petBarsShown = false -- the player's icons beside the pet's arcs sit past them
 
@@ -273,7 +364,7 @@ local function CreateSideAuras(sideName, spec)
 	container:SetAllPoints(side)
 	container:SetFrameLevel(side:GetFrameLevel() + 4)
 
-	local entry = { container = container, ids = {}, anchors = {} }
+	local entry = { container = container, spec = spec, ids = {}, anchors = {} }
 	ForEachAura(spec, function(aura, index, fromBottom)
 		local anchor = CreateFrame("Frame", nil, side)
 		anchor:SetSize(ICON_SQUARE, ICON_SQUARE)
@@ -309,16 +400,20 @@ local function CreateAll()
 			addOns.LoadAddOn(AURA_CONTAINER_ADDON)
 		end
 	end
-	for sideName, spec in pairs(SIDES) do
-		ns.Safe("aura icons " .. sideName, CreateSideAuras, sideName, spec)
+	local classToken = PlayerClassToken()
+	for sideName, sideSpec in pairs(SIDES) do
+		local spec = SideAuras(sideSpec, classToken)
+		if spec then
+			ns.Safe("aura icons " .. sideName, CreateSideAuras, sideName, spec)
+		end
 	end
 end
 
 -- A newly learned spell or rank: refresh the IDs each slot accepts.
 local function RefreshSpellIds()
-	for sideName, entry in pairs(containers) do
+	for _, entry in pairs(containers) do
 		local changed = false
-		ForEachAura(SIDES[sideName], function(aura)
+		ForEachAura(entry.spec, function(aura)
 			local ids = SpellIdSet(aura)
 			if not SameSet(ids, entry.ids[aura.key]) then
 				entry.ids[aura.key] = ids
