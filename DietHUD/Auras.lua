@@ -70,14 +70,15 @@ local ICON_PITCH = 46 -- centre to centre, along the arc
 -- rank (and auras that are not spellbook spells, such as procs), because an
 -- aura filter takes spell IDs only. One entry can cover several spells: its
 -- slot shows whichever of them is up, which suits spells that cannot be up
--- together, such as a warlock's curses (one per warlock on a target): spells
--- that can be up together need places of their own, or the slot shows only
--- one of them.
+-- together (the warlock's crowd control). Spells that can be up together need
+-- places of their own, or the slot shows only one of them.
 -- `remind = true` shows a faded, crossed-out icon while the aura is not up,
 -- if you know one of its `names` (the icon is the first one you know); on the
 -- target's side only while the target is alive and can be attacked.
--- `pair = "<key>"` makes two reminded entries alternatives: while either is
--- up, the other's reminder is greyed with no cross, not crossed out.
+-- `row = { aura, ... }` puts alternatives (spells of which only one is up at
+-- a time) side by side in one place, fanning out from the arc: the spells you
+-- know first, in order. With `remind`, all of them are crossed out while none
+-- is up, and while one is up the others are greyed with no cross.
 local SIDES = {
 	left = {
 		unit = "player",
@@ -160,50 +161,45 @@ local SIDES = {
 			WARLOCK = {
 				auras = {
 					{
+						key = "Immolate",
+						names = { "Immolate" },
+						ids = { 348, 707, 1094, 2941, 11665, 11667, 11668, 25309 },
+						remind = true,
+					},
+					{
 						key = "Corruption",
 						names = { "Corruption" },
 						ids = { 172, 6222, 6223, 7648, 11671, 11672, 25311 },
 						remind = true,
 					},
-					-- A bane and a curse, side by side: one place each, for whichever
-					-- is up (a warlock has one of each on a target). While one is
-					-- up, the other's reminder is greyed with no cross (`pair`).
+					-- A warlock has one curse and one bane on a target, so while one
+					-- of a row is up the rest are greyed, not crossed out. In the
+					-- order they are learned, so a new one joins the row's end.
 					{
-						key = "Bane",
-						names = { "Bane of Agony", "Bane of Doom", "Bane of Havoc", "Curse of Agony", "Curse of Doom" },
-						ids = {
-							980, 1014, 6217, 11711, 11712, 11713, -- Agony
-							603, -- Doom
-							80240, -- Havoc
+						row = {
+							{ key = "CurseOfWeakness", names = { "Curse of Weakness" }, ids = { 702, 1108, 6205, 7646, 11707, 11708 } },
+							{
+								key = "CurseOfRecklessness",
+								names = { "Curse of Recklessness" },
+								ids = { 704, 7658, 7659, 11717 },
+							},
+							{ key = "CurseOfTongues", names = { "Curse of Tongues" }, ids = { 1714, 11719 } },
+							{ key = "CurseOfExhaustion", names = { "Curse of Exhaustion" }, ids = { 18223 } }, -- a talent
+							{ key = "CurseOfTheElements", names = { "Curse of the Elements" }, ids = { 1490, 11721, 11722 } },
+							{ key = "CurseOfShadow", names = { "Curse of Shadow" }, ids = { 17862, 17937 } },
 						},
-						remind = true, -- shown as the first bane you know, Bane of Agony
-						pair = "Curse",
+						remind = true,
 					},
 					{
-						key = "Curse",
-						names = {
-							"Curse of the Elements",
-							"Curse of Weakness",
-							"Curse of Tongues",
-							"Curse of Exhaustion",
-							"Curse of Recklessness",
-							"Curse of Shadow",
+						row = {
+							{
+								key = "BaneOfAgony",
+								names = { "Bane of Agony", "Curse of Agony" },
+								ids = { 980, 1014, 6217, 11711, 11712, 11713 },
+							},
+							{ key = "BaneOfDoom", names = { "Bane of Doom", "Curse of Doom" }, ids = { 603 } },
+							{ key = "BaneOfHavoc", names = { "Bane of Havoc" }, ids = { 80240 } },
 						},
-						ids = {
-							1490, 11721, 11722, -- the Elements
-							702, 1108, 6205, 7646, 11707, 11708, -- Weakness
-							1714, 11719, -- Tongues
-							18223, -- Exhaustion
-							704, 7658, 7659, 11717, -- Recklessness
-							17862, 17937, -- Shadow
-						},
-						remind = true, -- shown as the first curse you know, Curse of the Elements
-						pair = "Bane",
-					},
-					{
-						key = "Immolate",
-						names = { "Immolate" },
-						ids = { 348, 707, 1094, 2941, 11665, 11667, 11668, 25309 },
 						remind = true,
 					},
 					{
@@ -293,13 +289,23 @@ local function BesidePetBars(index, fromBottom)
 	return IconAngle(index, fromBottom) - halfWidth < PET_BARS_TOP_ANGLE
 end
 
--- Calls visit(aura, index, fromBottom) for every aura of a side.
+-- Calls visit(aura, index, fromBottom, row) for every aura of a side; each
+-- spell of a row (in its list order), with the row's entry as `row`.
 local function ForEachAura(spec, visit)
-	for index, aura in ipairs(spec.auras) do
-		visit(aura, index, false)
+	local function VisitPlace(entry, index, fromBottom)
+		if entry.row then
+			for _, aura in ipairs(entry.row) do
+				visit(aura, index, fromBottom, entry)
+			end
+		else
+			visit(entry, index, fromBottom)
+		end
 	end
-	for index, aura in ipairs(spec.bottomAuras) do
-		visit(aura, index, true)
+	for index, entry in ipairs(spec.auras) do
+		VisitPlace(entry, index, false)
+	end
+	for index, entry in ipairs(spec.bottomAuras) do
+		VisitPlace(entry, index, true)
 	end
 end
 
@@ -415,18 +421,19 @@ local function CreateReminder(side, anchor)
 	return reminder
 end
 
--- The greyed look of a paired reminder while its partner is up: an opaque dark
--- disc that hides the reminder's cross, under a faded grey icon and ring. It
--- belongs to the partner's button (made in that button's initializeFrame), so
--- the engine shows it exactly while the partner's aura is up; no Lua reads
--- that. Its level sits between the reminder (the side's level) and the aura
--- container (side + 4), so this place's own button, when shown, covers it.
-local PAIR_COVER_LEVEL_ABOVE_SIDE = 2
+-- The greyed look of a row's other reminders while one of its spells is up:
+-- over each other place of the row, an opaque dark disc that hides the
+-- reminder's cross, under a faded grey icon and ring. The covers belong to the
+-- up spell's button (made in its initializeFrame), so the engine shows them
+-- exactly while that aura is up; no Lua reads that. Their level sits between
+-- the reminders (the side's level) and the aura container (side + 4), so a
+-- place's own button, when shown, covers them.
+local ROW_COVER_LEVEL_ABOVE_SIDE = 2
 
-local function CreatePairCover(button, partnerAnchor, sideLevel)
+local function CreateRowCover(button, otherAnchor, sideLevel)
 	local cover = CreateFrame("Frame", nil, button)
-	cover:SetAllPoints(partnerAnchor)
-	cover:SetFrameLevel(sideLevel + PAIR_COVER_LEVEL_ABOVE_SIDE)
+	cover:SetAllPoints(otherAnchor)
+	cover:SetFrameLevel(sideLevel + ROW_COVER_LEVEL_ABOVE_SIDE)
 
 	local disc = cover:CreateTexture(nil, "BACKGROUND")
 	disc:SetTexture(TEXTURE_PATH .. "pip_fill")
@@ -437,7 +444,7 @@ local function CreatePairCover(button, partnerAnchor, sideLevel)
 	icon:SetSize(ICON_ART_SIZE, ICON_ART_SIZE)
 	icon:SetPoint("CENTER", cover, "CENTER")
 	icon:SetTexCoord(ICON_CROP, 1 - ICON_CROP, ICON_CROP, 1 - ICON_CROP)
-	icon:SetTexture(partnerAnchor.reminderIcon)
+	icon:SetTexture(otherAnchor.reminderIcon)
 	icon:SetDesaturated(true)
 	icon:SetAlpha(REMINDER_ALPHA)
 	local mask = cover:CreateMaskTexture()
@@ -475,7 +482,7 @@ end
 
 -- Everything a button will ever need, done in its one setup window: its
 -- place (on `anchor`), a round icon with a ring, a round sweep for the time
--- left, and, for a paired aura, the cover that greys its partner's reminder.
+-- left, and, for a spell in a row, the covers that grey the row's others.
 local function InitialiseButton(button, anchor)
 	button:ClearAllPoints()
 	button:SetAllPoints(anchor)
@@ -510,12 +517,13 @@ local function InitialiseButton(button, anchor)
 	end
 	button:SetDurationCooldown(cooldown)
 
-	local partner = anchor.partner
-	-- With no partner spell known when the button is made, there is no
-	-- reminder to grey; a button cannot be changed later, so a spell learned
-	-- afterwards gets its cover on the next /reload.
-	if partner and partner.reminder and partner.reminderIcon then
-		CreatePairCover(button, partner, anchor.sideLevel)
+	-- Only the spells known when the button is made get a cover: a button
+	-- cannot be changed later, so a spell learned afterwards is greyed from
+	-- the next /reload (until then it shows crossed out, or not at all).
+	for _, other in ipairs(anchor.rowAnchors or {}) do
+		if other ~= anchor and other.reminder and other.reminderIcon then
+			CreateRowCover(button, other, anchor.sideLevel)
+		end
 	end
 end
 
@@ -540,6 +548,7 @@ local function PlaceAnchor(sideName, anchor)
 	local corner = sideName == "left" and "TOPLEFT" or "TOPRIGHT"
 	local inwards = sideName == "left" and 1 or -1
 	local x, y = IconPosition(anchor.index, anchor.fromBottom, IconRadius(sideName, anchor))
+	x = x - (anchor.rowPosition or 0) * ICON_PITCH -- a row fans outwards, at the same height
 	anchor:ClearAllPoints()
 	anchor:SetPoint("CENTER", side, corner, inwards * x, -y)
 end
@@ -548,6 +557,24 @@ local function ReportUnavailable(reason)
 	if not unavailableReported then
 		unavailableReported = true
 		ns.Print("aura icons unavailable: " .. reason)
+	end
+end
+
+-- Sets each row's order, the spells you know first (in list order), and
+-- places its anchors; a spell you do not know never shows, so it waits at the
+-- row's end.
+local function LayoutRows(sideName, entry)
+	for _, rowAnchors in ipairs(entry.rows) do
+		local position = 0
+		for _, wantKnown in ipairs({ true, false }) do
+			for _, anchor in ipairs(rowAnchors) do
+				if (KnownSpellIcon(anchor.aura) ~= nil) == wantKnown then
+					anchor.rowPosition = position
+					position = position + 1
+					PlaceAnchor(sideName, anchor)
+				end
+			end
+		end
 	end
 end
 
@@ -564,26 +591,33 @@ local function CreateSideAuras(sideName, spec)
 	container:SetAllPoints(side)
 	container:SetFrameLevel(side:GetFrameLevel() + 4)
 
-	-- Every anchor first, so a paired aura's button (which may be made inside
-	-- AddAuraSlot) finds its partner's anchor and reminder.
-	local entry = { container = container, spec = spec, ids = {}, anchors = {} }
-	local anchorsByKey = {}
-	ForEachAura(spec, function(aura, index, fromBottom)
+	-- Every anchor first, so a row spell's button (which may be made inside
+	-- AddAuraSlot) finds the row's other anchors and reminders.
+	local entry = { container = container, spec = spec, ids = {}, anchors = {}, rows = {} }
+	local anchorsByRow = {}
+	ForEachAura(spec, function(aura, index, fromBottom, row)
 		local anchor = CreateFrame("Frame", nil, side)
 		anchor:SetSize(ICON_SQUARE, ICON_SQUARE)
 		anchor.index, anchor.fromBottom, anchor.aura = index, fromBottom, aura
 		anchor.sideLevel = side:GetFrameLevel()
 		PlaceAnchor(sideName, anchor)
-		if aura.remind then
+		if aura.remind or (row and row.remind) then
 			anchor.reminder = CreateReminder(side, anchor)
 			UpdateReminderIcon(anchor)
 		end
 		entry.anchors[#entry.anchors + 1] = anchor
-		anchorsByKey[aura.key] = anchor
+		if row then
+			local rowAnchors = anchorsByRow[row]
+			if not rowAnchors then
+				rowAnchors = {}
+				anchorsByRow[row] = rowAnchors
+				entry.rows[#entry.rows + 1] = rowAnchors
+			end
+			rowAnchors[#rowAnchors + 1] = anchor
+			anchor.rowAnchors = rowAnchors
+		end
 	end)
-	for _, anchor in ipairs(entry.anchors) do
-		anchor.partner = anchor.aura.pair and anchorsByKey[anchor.aura.pair]
-	end
+	LayoutRows(sideName, entry)
 
 	for _, anchor in ipairs(entry.anchors) do
 		local aura = anchor.aura
@@ -653,7 +687,8 @@ local function CreateAll()
 end
 
 -- A newly learned spell or rank: refresh the IDs each slot accepts, and the
--- reminders' icons (a reminder appears once you learn its spell).
+-- reminders' icons (a reminder appears once you learn its spell), and the
+-- rows' order.
 local function RefreshSpellIds()
 	for sideName, entry in pairs(containers) do
 		local changed = false
@@ -673,6 +708,7 @@ local function RefreshSpellIds()
 				UpdateReminderIcon(anchor)
 			end
 		end
+		LayoutRows(sideName, entry)
 		RefreshReminders(sideName, true)
 	end
 end
