@@ -70,10 +70,14 @@ local ICON_PITCH = 46 -- centre to centre, along the arc
 -- rank (and auras that are not spellbook spells, such as procs), because an
 -- aura filter takes spell IDs only. One entry can cover several spells: its
 -- slot shows whichever of them is up, which suits spells that cannot be up
--- together, such as a warlock's curses (one per warlock on a target).
+-- together, such as a warlock's curses (one per warlock on a target): spells
+-- that can be up together need places of their own, or the slot shows only
+-- one of them.
 -- `remind = true` shows a faded, crossed-out icon while the aura is not up,
 -- if you know one of its `names` (the icon is the first one you know); on the
 -- target's side only while the target is alive and can be attacked.
+-- `pair = "<key>"` makes two reminded entries alternatives: while either is
+-- up, the other's reminder is greyed with no cross, not crossed out.
 local SIDES = {
 	left = {
 		unit = "player",
@@ -161,29 +165,40 @@ local SIDES = {
 						ids = { 172, 6222, 6223, 7648, 11671, 11672, 25311 },
 						remind = true,
 					},
+					-- A bane and a curse, side by side: one place each, for whichever
+					-- is up (a warlock has one of each on a target). While one is
+					-- up, the other's reminder is greyed with no cross (`pair`).
 					{
-						key = "Curse", -- whichever one curse is up: a warlock has one per target
-						names = {
-							"Curse of Agony",
-							"Curse of Doom",
-							"Curse of Weakness",
-							"Curse of Recklessness",
-							"Curse of the Elements",
-							"Curse of Shadow",
-							"Curse of Tongues",
-							"Curse of Exhaustion",
-						},
+						key = "Bane",
+						names = { "Bane of Agony", "Bane of Doom", "Bane of Havoc", "Curse of Agony", "Curse of Doom" },
 						ids = {
 							980, 1014, 6217, 11711, 11712, 11713, -- Agony
 							603, -- Doom
-							702, 1108, 6205, 7646, 11707, 11708, -- Weakness
-							704, 7658, 7659, 11717, -- Recklessness
+							80240, -- Havoc
+						},
+						remind = true, -- shown as the first bane you know, Bane of Agony
+						pair = "Curse",
+					},
+					{
+						key = "Curse",
+						names = {
+							"Curse of the Elements",
+							"Curse of Weakness",
+							"Curse of Tongues",
+							"Curse of Exhaustion",
+							"Curse of Recklessness",
+							"Curse of Shadow",
+						},
+						ids = {
 							1490, 11721, 11722, -- the Elements
-							17862, 17937, -- Shadow
+							702, 1108, 6205, 7646, 11707, 11708, -- Weakness
 							1714, 11719, -- Tongues
 							18223, -- Exhaustion
+							704, 7658, 7659, 11717, -- Recklessness
+							17862, 17937, -- Shadow
 						},
-						remind = true, -- shown as the first curse you know, Curse of Agony
+						remind = true, -- shown as the first curse you know, Curse of the Elements
+						pair = "Bane",
 					},
 					{
 						key = "Immolate",
@@ -346,46 +361,6 @@ local function SameSet(a, b)
 	return true
 end
 
--- Buttons -----------------------------------------------------------------------
-
--- Everything a button will ever need, done in its one setup window: its
--- place (on `anchor`), a round icon with a ring, and a round sweep for the
--- time left.
-local function InitialiseButton(button, anchor)
-	button:ClearAllPoints()
-	button:SetAllPoints(anchor)
-	button:EnableMouse(false) -- the HUD is click-through
-
-	local icon = button:CreateTexture(nil, "ARTWORK")
-	icon:SetSize(ICON_ART_SIZE, ICON_ART_SIZE)
-	icon:SetPoint("CENTER", button, "CENTER")
-	icon:SetTexCoord(ICON_CROP, 1 - ICON_CROP, ICON_CROP, 1 - ICON_CROP)
-	local mask = button:CreateMaskTexture()
-	mask:SetTexture(TEXTURE_PATH .. "pip_fill", "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
-	mask:SetAllPoints(button)
-	icon:AddMaskTexture(mask)
-	button:SetIcon(icon)
-
-	local ring = button:CreateTexture(nil, "OVERLAY")
-	ring:SetTexture(TEXTURE_PATH .. "pip_empty")
-	ring:SetAllPoints(button)
-
-	local cooldown = CreateFrame("Cooldown", nil, button, "CooldownFrameTemplate")
-	cooldown:SetAllPoints(button)
-	cooldown:SetSwipeTexture(TEXTURE_PATH .. "pip_fill")
-	cooldown:SetSwipeColor(0, 0, 0, SWIPE_ALPHA)
-	cooldown:SetDrawEdge(false)
-	cooldown:SetDrawBling(false)
-	cooldown:SetReverse(true)
-	if cooldown.SetUseCircularEdge then
-		cooldown:SetUseCircularEdge(true)
-	end
-	if cooldown.SetCountdownFont then
-		cooldown:SetCountdownFont(COUNTDOWN_FONT_NAME)
-	end
-	button:SetDurationCooldown(cooldown)
-end
-
 -- Reminders ---------------------------------------------------------------------
 
 -- A faded, crossed-out copy of the icon, under the engine's button: Lua cannot
@@ -440,6 +415,42 @@ local function CreateReminder(side, anchor)
 	return reminder
 end
 
+-- The greyed look of a paired reminder while its partner is up: an opaque dark
+-- disc that hides the reminder's cross, under a faded grey icon and ring. It
+-- belongs to the partner's button (made in that button's initializeFrame), so
+-- the engine shows it exactly while the partner's aura is up; no Lua reads
+-- that. Its level sits between the reminder (the side's level) and the aura
+-- container (side + 4), so this place's own button, when shown, covers it.
+local PAIR_COVER_LEVEL_ABOVE_SIDE = 2
+
+local function CreatePairCover(button, partnerAnchor, sideLevel)
+	local cover = CreateFrame("Frame", nil, button)
+	cover:SetAllPoints(partnerAnchor)
+	cover:SetFrameLevel(sideLevel + PAIR_COVER_LEVEL_ABOVE_SIDE)
+
+	local disc = cover:CreateTexture(nil, "BACKGROUND")
+	disc:SetTexture(TEXTURE_PATH .. "pip_fill")
+	disc:SetVertexColor(0, 0, 0, 1)
+	disc:SetAllPoints(cover)
+
+	local icon = cover:CreateTexture(nil, "ARTWORK")
+	icon:SetSize(ICON_ART_SIZE, ICON_ART_SIZE)
+	icon:SetPoint("CENTER", cover, "CENTER")
+	icon:SetTexCoord(ICON_CROP, 1 - ICON_CROP, ICON_CROP, 1 - ICON_CROP)
+	icon:SetTexture(partnerAnchor.reminderIcon)
+	icon:SetDesaturated(true)
+	icon:SetAlpha(REMINDER_ALPHA)
+	local mask = cover:CreateMaskTexture()
+	mask:SetTexture(TEXTURE_PATH .. "pip_fill", "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+	mask:SetAllPoints(cover)
+	icon:AddMaskTexture(mask)
+
+	local ring = cover:CreateTexture(nil, "OVERLAY")
+	ring:SetTexture(TEXTURE_PATH .. "pip_empty")
+	ring:SetAllPoints(cover)
+	ring:SetAlpha(REMINDER_ALPHA)
+end
+
 -- Sets a reminder's icon from the spellbook; with no spell known it stays hidden.
 local function UpdateReminderIcon(anchor)
 	anchor.reminderIcon = KnownSpellIcon(anchor.aura)
@@ -458,6 +469,54 @@ local function RemindersWanted(unit)
 		return IsPlainTrue(UnitExists(unit)) and IsPlainTrue(UnitCanAttack("player", unit))
 	end
 	return true
+end
+
+-- Buttons -----------------------------------------------------------------------
+
+-- Everything a button will ever need, done in its one setup window: its
+-- place (on `anchor`), a round icon with a ring, a round sweep for the time
+-- left, and, for a paired aura, the cover that greys its partner's reminder.
+local function InitialiseButton(button, anchor)
+	button:ClearAllPoints()
+	button:SetAllPoints(anchor)
+	button:EnableMouse(false) -- the HUD is click-through
+
+	local icon = button:CreateTexture(nil, "ARTWORK")
+	icon:SetSize(ICON_ART_SIZE, ICON_ART_SIZE)
+	icon:SetPoint("CENTER", button, "CENTER")
+	icon:SetTexCoord(ICON_CROP, 1 - ICON_CROP, ICON_CROP, 1 - ICON_CROP)
+	local mask = button:CreateMaskTexture()
+	mask:SetTexture(TEXTURE_PATH .. "pip_fill", "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+	mask:SetAllPoints(button)
+	icon:AddMaskTexture(mask)
+	button:SetIcon(icon)
+
+	local ring = button:CreateTexture(nil, "OVERLAY")
+	ring:SetTexture(TEXTURE_PATH .. "pip_empty")
+	ring:SetAllPoints(button)
+
+	local cooldown = CreateFrame("Cooldown", nil, button, "CooldownFrameTemplate")
+	cooldown:SetAllPoints(button)
+	cooldown:SetSwipeTexture(TEXTURE_PATH .. "pip_fill")
+	cooldown:SetSwipeColor(0, 0, 0, SWIPE_ALPHA)
+	cooldown:SetDrawEdge(false)
+	cooldown:SetDrawBling(false)
+	cooldown:SetReverse(true)
+	if cooldown.SetUseCircularEdge then
+		cooldown:SetUseCircularEdge(true)
+	end
+	if cooldown.SetCountdownFont then
+		cooldown:SetCountdownFont(COUNTDOWN_FONT_NAME)
+	end
+	button:SetDurationCooldown(cooldown)
+
+	local partner = anchor.partner
+	-- With no partner spell known when the button is made, there is no
+	-- reminder to grey; a button cannot be changed later, so a spell learned
+	-- afterwards gets its cover on the next /reload.
+	if partner and partner.reminder and partner.reminderIcon then
+		CreatePairCover(button, partner, anchor.sideLevel)
+	end
 end
 
 -- Containers --------------------------------------------------------------------
@@ -505,17 +564,29 @@ local function CreateSideAuras(sideName, spec)
 	container:SetAllPoints(side)
 	container:SetFrameLevel(side:GetFrameLevel() + 4)
 
+	-- Every anchor first, so a paired aura's button (which may be made inside
+	-- AddAuraSlot) finds its partner's anchor and reminder.
 	local entry = { container = container, spec = spec, ids = {}, anchors = {} }
+	local anchorsByKey = {}
 	ForEachAura(spec, function(aura, index, fromBottom)
 		local anchor = CreateFrame("Frame", nil, side)
 		anchor:SetSize(ICON_SQUARE, ICON_SQUARE)
 		anchor.index, anchor.fromBottom, anchor.aura = index, fromBottom, aura
+		anchor.sideLevel = side:GetFrameLevel()
 		PlaceAnchor(sideName, anchor)
 		if aura.remind then
 			anchor.reminder = CreateReminder(side, anchor)
 			UpdateReminderIcon(anchor)
 		end
 		entry.anchors[#entry.anchors + 1] = anchor
+		anchorsByKey[aura.key] = anchor
+	end)
+	for _, anchor in ipairs(entry.anchors) do
+		anchor.partner = anchor.aura.pair and anchorsByKey[anchor.aura.pair]
+	end
+
+	for _, anchor in ipairs(entry.anchors) do
+		local aura = anchor.aura
 		local ids = SpellIdSet(aura)
 		entry.ids[aura.key] = ids
 		container:AddAuraSlot(aura.key, spec.filter, {
@@ -524,7 +595,7 @@ local function CreateSideAuras(sideName, spec)
 				ns.Safe("aura button", InitialiseButton, button, anchor)
 			end,
 		})
-	end)
+	end
 	container:SetUnit(spec.unit)
 	container:SetEnabled(true)
 	container:Show()
