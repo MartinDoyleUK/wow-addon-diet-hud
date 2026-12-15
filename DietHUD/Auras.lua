@@ -3,7 +3,9 @@
 -- top down, standing buffs from the bottom up.
 --   left (player):  chosen buffs on you;
 --   right (target): chosen debuffs of yours on the target.
--- The lists depend on the player's class (see SIDES).
+-- The lists depend on the player's class (see SIDES). An aura marked
+-- `remind` that you know but do not have up shows a faded, crossed-out icon
+-- in its place instead, as a reminder to put it up.
 --
 -- Lua may not read aura data while the client keeps auras secret (in combat:
 -- C_UnitAuras errors), so nothing here reads an aura. Each side has an engine
@@ -62,13 +64,16 @@ local ICON_PITCH = 46 -- centre to centre, along the arc
 
 -- Which auras to show: each side's `auras` from the top place down, and its
 -- `bottomAuras` from the bottom place up. A side's `byClass` entry for the
--- player's class (UnitClass's English token) replaces either list; a class
--- with no entry gets the side's own lists, if any. `names` are looked up in
+-- player's class (UnitClass's English token) comes first in each list, then
+-- the side's own lists, which every class gets. `names` are looked up in
 -- the spellbook, so the rank you know now is always covered; `ids` list every
 -- rank (and auras that are not spellbook spells, such as procs), because an
 -- aura filter takes spell IDs only. One entry can cover several spells: its
 -- slot shows whichever of them is up, which suits spells that cannot be up
 -- together, such as a warlock's curses (one per warlock on a target).
+-- `remind = true` shows a faded, crossed-out icon while the aura is not up,
+-- if you know one of its `names` (the icon is the first one you know); on the
+-- target's side only while the target is alive and can be attacked.
 local SIDES = {
 	left = {
 		unit = "player",
@@ -90,16 +95,36 @@ local SIDES = {
 					},
 				},
 			},
+			WARLOCK = {
+				auras = {
+					-- Nightfall's proc (an instant Shadow Bolt): not a spellbook spell.
+					{ key = "ShadowTrance", names = {}, ids = { 17941 } },
+					{ key = "ShadowWard", names = { "Shadow Ward" }, ids = { 6229, 11739, 11740, 28610 } },
+					{ key = "AmplifyCurse", names = { "Amplify Curse" }, ids = { 18288 } },
+					-- The Voidwalker's shield on you: the pet's spell, so IDs only.
+					{ key = "Sacrifice", names = {}, ids = { 7812, 19438, 19440, 19441, 19442, 19443 } },
+				},
+				bottomAuras = {
+					{
+						key = "DemonArmor",
+						names = { "Demon Armor", "Demon Skin" },
+						ids = { 687, 696, 706, 1086, 11733, 11734, 11735 },
+						remind = true,
+					},
+				},
+			},
 		},
-		-- The standing buffs, out of the way at the bottom: a gap there means
-		-- one has dropped. A druid's, but any class can carry them.
+		-- The standing buffs, out of the way at the bottom, after the class's
+		-- own: a gap there means one has dropped. A druid's, but any class can
+		-- carry them.
 		bottomAuras = {
 			{
 				key = "MarkOfTheWild",
 				names = { "Mark of the Wild", "Gift of the Wild" },
 				ids = { 1126, 5232, 6756, 5234, 8907, 9884, 9885, 21849, 21850 },
+				remind = true, -- only for a druid: nobody else knows these spells
 			},
-			{ key = "Thorns", names = { "Thorns" }, ids = { 467, 782, 1075, 8914, 9756, 9910 } },
+			{ key = "Thorns", names = { "Thorns" }, ids = { 467, 782, 1075, 8914, 9756, 9910 }, remind = true },
 		},
 	},
 	right = {
@@ -134,6 +159,7 @@ local SIDES = {
 						key = "Corruption",
 						names = { "Corruption" },
 						ids = { 172, 6222, 6223, 7648, 11671, 11672, 25311 },
+						remind = true,
 					},
 					{
 						key = "Curse", -- whichever one curse is up: a warlock has one per target
@@ -157,13 +183,20 @@ local SIDES = {
 							1714, 11719, -- Tongues
 							18223, -- Exhaustion
 						},
+						remind = true, -- shown as the first curse you know, Curse of Agony
 					},
 					{
 						key = "Immolate",
 						names = { "Immolate" },
 						ids = { 348, 707, 1094, 2941, 11665, 11667, 11668, 25309 },
+						remind = true,
 					},
-					{ key = "SiphonLife", names = { "Siphon Life" }, ids = { 18265, 18879, 18880, 18881 } },
+					{
+						key = "SiphonLife",
+						names = { "Siphon Life" },
+						ids = { 18265, 18879, 18880, 18881 },
+						remind = true, -- a talent: no reminder unless you have it
+					},
 					-- Improved Shadow Bolt's proc on the target: not a spellbook spell.
 					{ key = "ShadowVulnerability", names = {}, ids = { 17794, 17797, 17798, 17799, 17800 } },
 				},
@@ -186,11 +219,23 @@ local SIDES = {
 	},
 }
 
+-- The class's list followed by the side's own.
+local function JoinLists(first, second)
+	local joined = {}
+	for _, aura in ipairs(first or {}) do
+		joined[#joined + 1] = aura
+	end
+	for _, aura in ipairs(second or {}) do
+		joined[#joined + 1] = aura
+	end
+	return joined
+end
+
 -- A side's lists for the player's class; nil if it shows nothing for them.
 local function SideAuras(spec, classToken)
 	local classLists = spec.byClass and classToken and spec.byClass[classToken] or {}
-	local auras = classLists.auras or spec.auras or {}
-	local bottomAuras = classLists.bottomAuras or spec.bottomAuras or {}
+	local auras = JoinLists(classLists.auras, spec.auras)
+	local bottomAuras = JoinLists(classLists.bottomAuras, spec.bottomAuras)
 	if #auras == 0 and #bottomAuras == 0 then
 		return nil
 	end
@@ -245,24 +290,46 @@ end
 
 -- Spell IDs ---------------------------------------------------------------------
 
+-- Calls visit(info) with the spell info of each of the aura's names that is
+-- in your spellbook, in order. C_Spell.GetSpellInfo(name) gives the rank you
+-- know, and nothing for a spell you have not learned.
+local function ForEachKnownSpell(aura, visit)
+	local getSpellInfo = C_Spell and C_Spell.GetSpellInfo
+	if type(getSpellInfo) ~= "function" then
+		return
+	end
+	for _, name in ipairs(aura.names) do
+		local ok, info = pcall(getSpellInfo, name)
+		if ok and not ns.IsSecret(info) and type(info) == "table" then
+			visit(info)
+		end
+	end
+end
+
 local function SpellIdSet(aura)
 	local ids = {}
 	for _, id in ipairs(aura.ids) do
 		ids[id] = true
 	end
-	local getSpellInfo = C_Spell and C_Spell.GetSpellInfo
-	if type(getSpellInfo) == "function" then
-		for _, name in ipairs(aura.names) do
-			local ok, info = pcall(getSpellInfo, name)
-			if ok and not ns.IsSecret(info) and type(info) == "table" then
-				local id = info.spellID
-				if not ns.IsSecret(id) and type(id) == "number" then
-					ids[id] = true
-				end
-			end
+	ForEachKnownSpell(aura, function(info)
+		local id = info.spellID
+		if not ns.IsSecret(id) and type(id) == "number" then
+			ids[id] = true
 		end
-	end
+	end)
 	return ids
+end
+
+-- The icon of the first of the aura's spells you know, or nil if you know none.
+local function KnownSpellIcon(aura)
+	local icon
+	ForEachKnownSpell(aura, function(info)
+		local iconID = info.iconID
+		if icon == nil and not ns.IsSecret(iconID) and (type(iconID) == "number" or type(iconID) == "string") then
+			icon = iconID
+		end
+	end)
+	return icon
 end
 
 local function SameSet(a, b)
@@ -319,6 +386,80 @@ local function InitialiseButton(button, anchor)
 	button:SetDurationCooldown(cooldown)
 end
 
+-- Reminders ---------------------------------------------------------------------
+
+-- A faded, crossed-out copy of the icon, under the engine's button: Lua cannot
+-- tell whether the aura is up (the button is forbidden, and aura data secret),
+-- so the reminder stays shown and the engine's button covers it while the aura
+-- is up. Its frame sits at the side's own level, below the aura container
+-- (side + 4), whose buttons are on the same anchor. The cross stays inside
+-- the disc, so a shown button hides all of it.
+local REMINDER_ALPHA = 0.45
+local REMINDER_CROSS_COLOUR = { 0.9, 0.15, 0.1 }
+local REMINDER_CROSS_THICKNESS = 3
+local REMINDER_CROSS_HALF = 11 -- each arm's reach from the centre along x and y; the disc's radius is about 18
+
+local function IsPlainTrue(value)
+	return not ns.IsSecret(value) and value == true
+end
+
+local function CreateCrossLine(frame, fromX, fromY)
+	local line = frame:CreateLine(nil, "OVERLAY", nil, 1)
+	line:SetThickness(REMINDER_CROSS_THICKNESS)
+	line:SetColorTexture(REMINDER_CROSS_COLOUR[1], REMINDER_CROSS_COLOUR[2], REMINDER_CROSS_COLOUR[3], 1)
+	line:SetStartPoint("CENTER", frame, fromX, fromY)
+	line:SetEndPoint("CENTER", frame, -fromX, -fromY)
+end
+
+local function CreateReminder(side, anchor)
+	local reminder = CreateFrame("Frame", nil, anchor)
+	reminder:SetAllPoints(anchor)
+	reminder:SetFrameLevel(side:GetFrameLevel())
+	reminder:SetAlpha(REMINDER_ALPHA)
+	reminder:Hide()
+
+	local icon = reminder:CreateTexture(nil, "ARTWORK")
+	icon:SetSize(ICON_ART_SIZE, ICON_ART_SIZE)
+	icon:SetPoint("CENTER", reminder, "CENTER")
+	icon:SetTexCoord(ICON_CROP, 1 - ICON_CROP, ICON_CROP, 1 - ICON_CROP)
+	icon:SetDesaturated(true)
+	local mask = reminder:CreateMaskTexture()
+	mask:SetTexture(TEXTURE_PATH .. "pip_fill", "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+	mask:SetAllPoints(reminder)
+	icon:AddMaskTexture(mask)
+	reminder.icon = icon
+
+	local ring = reminder:CreateTexture(nil, "OVERLAY")
+	ring:SetTexture(TEXTURE_PATH .. "pip_empty")
+	ring:SetAllPoints(reminder)
+
+	if reminder.CreateLine then
+		CreateCrossLine(reminder, -REMINDER_CROSS_HALF, REMINDER_CROSS_HALF)
+		CreateCrossLine(reminder, REMINDER_CROSS_HALF, REMINDER_CROSS_HALF)
+	end
+	return reminder
+end
+
+-- Sets a reminder's icon from the spellbook; with no spell known it stays hidden.
+local function UpdateReminderIcon(anchor)
+	anchor.reminderIcon = KnownSpellIcon(anchor.aura)
+	if anchor.reminderIcon then
+		anchor.reminder.icon:SetTexture(anchor.reminderIcon)
+	end
+end
+
+-- Reminders show while you are alive and, on the target's side, while the
+-- target is alive and can be attacked (a curse reminder on a friend is noise).
+local function RemindersWanted(unit)
+	if IsPlainTrue(UnitIsDeadOrGhost(unit)) then
+		return false
+	end
+	if unit == "target" then
+		return IsPlainTrue(UnitExists(unit)) and IsPlainTrue(UnitCanAttack("player", unit))
+	end
+	return true
+end
+
 -- Containers --------------------------------------------------------------------
 
 local containers = {} -- sideName -> { container, spec, ids = { [aura key] = id set }, anchors }
@@ -368,8 +509,12 @@ local function CreateSideAuras(sideName, spec)
 	ForEachAura(spec, function(aura, index, fromBottom)
 		local anchor = CreateFrame("Frame", nil, side)
 		anchor:SetSize(ICON_SQUARE, ICON_SQUARE)
-		anchor.index, anchor.fromBottom = index, fromBottom
+		anchor.index, anchor.fromBottom, anchor.aura = index, fromBottom, aura
 		PlaceAnchor(sideName, anchor)
+		if aura.remind then
+			anchor.reminder = CreateReminder(side, anchor)
+			UpdateReminderIcon(anchor)
+		end
 		entry.anchors[#entry.anchors + 1] = anchor
 		local ids = SpellIdSet(aura)
 		entry.ids[aura.key] = ids
@@ -385,6 +530,32 @@ local function CreateSideAuras(sideName, spec)
 	container:Show()
 	container:UpdateAllAuras()
 	containers[sideName] = entry
+end
+
+-- Shows or hides a side's reminders. `force` re-applies them after their icons
+-- changed; otherwise nothing is done unless the side's state has changed, as
+-- this runs on every health change of the player and the target.
+local function RefreshReminders(sideName, force)
+	local entry = containers[sideName]
+	if not entry then
+		return
+	end
+	local wanted = RemindersWanted(entry.spec.unit)
+	if wanted == entry.remindersWanted and not force then
+		return
+	end
+	entry.remindersWanted = wanted
+	for _, anchor in ipairs(entry.anchors) do
+		if anchor.reminder then
+			anchor.reminder:SetShown(wanted and anchor.reminderIcon ~= nil)
+		end
+	end
+end
+
+local function RefreshAllReminders()
+	for sideName in pairs(containers) do
+		RefreshReminders(sideName, true)
+	end
 end
 
 local function CreateAll()
@@ -407,11 +578,13 @@ local function CreateAll()
 			ns.Safe("aura icons " .. sideName, CreateSideAuras, sideName, spec)
 		end
 	end
+	RefreshAllReminders()
 end
 
--- A newly learned spell or rank: refresh the IDs each slot accepts.
+-- A newly learned spell or rank: refresh the IDs each slot accepts, and the
+-- reminders' icons (a reminder appears once you learn its spell).
 local function RefreshSpellIds()
-	for _, entry in pairs(containers) do
+	for sideName, entry in pairs(containers) do
 		local changed = false
 		ForEachAura(entry.spec, function(aura)
 			local ids = SpellIdSet(aura)
@@ -424,6 +597,12 @@ local function RefreshSpellIds()
 		if changed then
 			entry.container:UpdateAllAuras()
 		end
+		for _, anchor in ipairs(entry.anchors) do
+			if anchor.reminder then
+				UpdateReminderIcon(anchor)
+			end
+		end
+		RefreshReminders(sideName, true)
 	end
 end
 
@@ -448,6 +627,7 @@ local function RefreshTarget()
 	if entry then
 		entry.container:UpdateAllAuras()
 	end
+	RefreshReminders("right")
 end
 
 -- Events ------------------------------------------------------------------------
@@ -471,4 +651,26 @@ end
 
 eventFrame:SetScript("OnEvent", function(_, event)
 	ns.Safe("auras " .. event, EVENTS[event])
+end)
+
+-- Whether a side's reminders are wanted changes with a death (UNIT_HEALTH;
+-- also fires on resurrection) or with whether the target can be attacked
+-- (UNIT_FLAGS, UNIT_FACTION: a duel, a mind control, an escort turning).
+local REMINDER_UNIT_EVENTS = { "UNIT_HEALTH", "UNIT_FLAGS", "UNIT_FACTION" }
+local SIDE_BY_UNIT = { player = "left", target = "right" }
+local reminderEventFrame = CreateFrame("Frame")
+
+local function RegisterReminderEvent(event)
+	reminderEventFrame:RegisterUnitEvent(event, "player", "target")
+end
+
+for _, event in ipairs(REMINDER_UNIT_EVENTS) do
+	ns.Safe("register " .. event, RegisterReminderEvent, event)
+end
+
+reminderEventFrame:SetScript("OnEvent", function(_, _, unit)
+	local sideName = SIDE_BY_UNIT[unit]
+	if sideName then
+		ns.Safe("aura reminders", RefreshReminders, sideName)
+	end
 end)
