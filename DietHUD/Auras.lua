@@ -5,7 +5,9 @@
 --   right (target): chosen debuffs of yours on the target.
 -- The lists depend on the player's class (see SIDES). An aura marked
 -- `remind` that you know but do not have up shows a faded, crossed-out icon
--- in its place instead, as a reminder to put it up.
+-- in its place instead, as a reminder to put it up. An entry with `itemIds`
+-- is not an aura but an item's cooldown (the warlock's Soulstone), which the
+-- addon draws itself: see "Item cooldowns".
 --
 -- Lua may not read aura data while the client keeps auras secret (in combat:
 -- C_UnitAuras errors), so nothing here reads an aura. Each side has an engine
@@ -79,6 +81,10 @@ local ICON_PITCH = 46 -- centre to centre, along the arc
 -- a time) side by side in one place, fanning out from the arc: the spells you
 -- know first, in order. With `remind`, all of them are crossed out while none
 -- is up, and while one is up the others are greyed with no cross.
+-- `itemIds` instead of `ids` makes the entry an item cooldown: its icon shows,
+-- with the time left, while any of those items is on cooldown. With `remind`
+-- (and, in `names`, the spell that makes the item), the crossed-out icon shows
+-- while none is, so the item could be used now.
 local SIDES = {
 	left = {
 		unit = "player",
@@ -114,6 +120,16 @@ local SIDES = {
 						key = "DemonArmor",
 						names = { "Demon Armor", "Demon Skin" },
 						ids = { 687, 696, 706, 1086, 11733, 11734, 11735 },
+						remind = true,
+					},
+					-- The stone's own 30-minute cooldown, not the buff: it runs from
+					-- when you use one, whoever you use it on. Crossed out: nobody has
+					-- your Soulstone and you could use one. Minor, Lesser, plain,
+					-- Greater and Major.
+					{
+						key = "Soulstone",
+						names = { "Create Soulstone" },
+						itemIds = { 5232, 16892, 16893, 16895, 16896 },
 						remind = true,
 					},
 				},
@@ -466,6 +482,15 @@ local function UpdateReminderIcon(anchor)
 	end
 end
 
+-- Shows or hides one reminder. An aura's reminder stays shown while the aura is
+-- up (the button covers it), but an item's cooldown is readable, so its
+-- reminder is hidden while that runs.
+local function UpdateReminderShown(anchor)
+	if anchor.reminder then
+		anchor.reminder:SetShown(anchor.reminderWanted == true and anchor.reminderIcon ~= nil and not anchor.itemOnCooldown)
+	end
+end
+
 -- Reminders show while you are alive and, on the target's side, while the
 -- target is alive and can be attacked (a curse reminder on a friend is noise).
 local function RemindersWanted(unit)
@@ -480,30 +505,25 @@ end
 
 -- Buttons -----------------------------------------------------------------------
 
--- Everything a button will ever need, done in its one setup window: its
--- place (on `anchor`), a round icon with a ring, a round sweep for the time
--- left, and, for a spell in a row, the covers that grey the row's others.
-local function InitialiseButton(button, anchor)
-	button:ClearAllPoints()
-	button:SetAllPoints(anchor)
-	button:EnableMouse(false) -- the HUD is click-through
-
-	local icon = button:CreateTexture(nil, "ARTWORK")
+-- The look of an icon that counts down, drawn on `frame`: a round icon with a
+-- ring, and a round sweep with the time left as a number. Returns the icon
+-- texture and the cooldown.
+local function CreateTimerArt(frame)
+	local icon = frame:CreateTexture(nil, "ARTWORK")
 	icon:SetSize(ICON_ART_SIZE, ICON_ART_SIZE)
-	icon:SetPoint("CENTER", button, "CENTER")
+	icon:SetPoint("CENTER", frame, "CENTER")
 	icon:SetTexCoord(ICON_CROP, 1 - ICON_CROP, ICON_CROP, 1 - ICON_CROP)
-	local mask = button:CreateMaskTexture()
+	local mask = frame:CreateMaskTexture()
 	mask:SetTexture(TEXTURE_PATH .. "pip_fill", "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
-	mask:SetAllPoints(button)
+	mask:SetAllPoints(frame)
 	icon:AddMaskTexture(mask)
-	button:SetIcon(icon)
 
-	local ring = button:CreateTexture(nil, "OVERLAY")
+	local ring = frame:CreateTexture(nil, "OVERLAY")
 	ring:SetTexture(TEXTURE_PATH .. "pip_empty")
-	ring:SetAllPoints(button)
+	ring:SetAllPoints(frame)
 
-	local cooldown = CreateFrame("Cooldown", nil, button, "CooldownFrameTemplate")
-	cooldown:SetAllPoints(button)
+	local cooldown = CreateFrame("Cooldown", nil, frame, "CooldownFrameTemplate")
+	cooldown:SetAllPoints(frame)
 	cooldown:SetSwipeTexture(TEXTURE_PATH .. "pip_fill")
 	cooldown:SetSwipeColor(0, 0, 0, SWIPE_ALPHA)
 	cooldown:SetDrawEdge(false)
@@ -515,6 +535,19 @@ local function InitialiseButton(button, anchor)
 	if cooldown.SetCountdownFont then
 		cooldown:SetCountdownFont(COUNTDOWN_FONT_NAME)
 	end
+	return icon, cooldown
+end
+
+-- Everything a button will ever need, done in its one setup window: its
+-- place (on `anchor`), its icon and time left, and, for a spell in a row, the
+-- covers that grey the row's others.
+local function InitialiseButton(button, anchor)
+	button:ClearAllPoints()
+	button:SetAllPoints(anchor)
+	button:EnableMouse(false) -- the HUD is click-through
+
+	local icon, cooldown = CreateTimerArt(button)
+	button:SetIcon(icon)
 	button:SetDurationCooldown(cooldown)
 
 	-- Only the spells known when the button is made get a cover: a button
@@ -525,6 +558,95 @@ local function InitialiseButton(button, anchor)
 			CreateRowCover(button, other, anchor.sideLevel)
 		end
 	end
+end
+
+-- Item cooldowns ----------------------------------------------------------------
+
+-- The icon for an entry with `itemIds`. Unlike an aura, an item's cooldown can
+-- be read by Lua, and it is reported by item ID even with none in your bags
+-- (a Soulstone is used up), so this is an ordinary frame of the addon's own,
+-- shown while the cooldown runs and hidden when the item is ready again.
+
+-- Using anything starts the global cooldown, which an item can report as its
+-- own; only a cooldown longer than this many seconds is the item's.
+local SHORTEST_ITEM_COOLDOWN = 10
+-- With no more than this many seconds left the item counts as ready, so a
+-- countdown that has just ended is never taken for one still running.
+local ITEM_COOLDOWN_END_MARGIN = 0.5
+
+local itemTimers = {} -- { anchor, frame, icon, cooldown, start, duration } for each such entry
+
+-- The start, duration and item ID of the running cooldown that ends last, or
+-- nothing if none is running. The last value is true if any item's cooldown
+-- could not be read (secret).
+local function RunningItemCooldown(itemIds)
+	local lastStart, lastDuration, lastItemId
+	local unreadable = false
+	for _, itemId in ipairs(itemIds) do
+		local start, duration = C_Container.GetItemCooldown(itemId)
+		if ns.IsSecret(start) or ns.IsSecret(duration) then
+			unreadable = true
+		elseif type(start) == "number" and type(duration) == "number" then
+			local running = duration > SHORTEST_ITEM_COOLDOWN
+				and start + duration - GetTime() > ITEM_COOLDOWN_END_MARGIN
+			if running and (not lastStart or start + duration > lastStart + lastDuration) then
+				lastStart, lastDuration, lastItemId = start, duration, itemId
+			end
+		end
+	end
+	return lastStart, lastDuration, lastItemId, unreadable
+end
+
+-- Swaps between the countdown and the entry's reminder.
+local function SetItemTimerShown(timer, shown)
+	timer.frame:SetShown(shown)
+	timer.anchor.itemOnCooldown = shown
+	UpdateReminderShown(timer.anchor)
+end
+
+local function HideItemTimer(timer)
+	timer.start, timer.duration = nil, nil
+	SetItemTimerShown(timer, false)
+end
+
+local function RefreshItemTimer(timer)
+	local start, duration, itemId, unreadable = RunningItemCooldown(timer.anchor.aura.itemIds)
+	if not start then
+		-- Unreadable is not the same as ready: leave a running countdown alone.
+		if not unreadable then
+			HideItemTimer(timer)
+		end
+		return
+	end
+	if start == timer.start and duration == timer.duration then
+		return
+	end
+	timer.start, timer.duration = start, duration
+	local iconID = C_Item.GetItemIconByID(itemId)
+	if not ns.IsSecret(iconID) and type(iconID) == "number" then
+		timer.icon:SetTexture(iconID)
+	end
+	timer.cooldown:SetCooldown(start, duration)
+	SetItemTimerShown(timer, true)
+end
+
+local function RefreshItemTimers()
+	for _, timer in ipairs(itemTimers) do
+		RefreshItemTimer(timer)
+	end
+end
+
+local function CreateItemTimer(anchor, frameLevel)
+	local frame = CreateFrame("Frame", nil, anchor)
+	frame:SetAllPoints(anchor)
+	frame:SetFrameLevel(frameLevel)
+	frame:Hide()
+	local icon, cooldown = CreateTimerArt(frame)
+	local timer = { anchor = anchor, frame = frame, icon = icon, cooldown = cooldown }
+	cooldown:HookScript("OnCooldownDone", function()
+		ns.Safe("item cooldown done", HideItemTimer, timer)
+	end)
+	itemTimers[#itemTimers + 1] = timer
 end
 
 -- Containers --------------------------------------------------------------------
@@ -621,14 +743,18 @@ local function CreateSideAuras(sideName, spec)
 
 	for _, anchor in ipairs(entry.anchors) do
 		local aura = anchor.aura
-		local ids = SpellIdSet(aura)
-		entry.ids[aura.key] = ids
-		container:AddAuraSlot(aura.key, spec.filter, {
-			candidateFilters = { includeSpellIDs = ids },
-			initializeFrame = function(button)
-				ns.Safe("aura button", InitialiseButton, button, anchor)
-			end,
-		})
+		if aura.itemIds then
+			CreateItemTimer(anchor, container:GetFrameLevel())
+		else
+			local ids = SpellIdSet(aura)
+			entry.ids[aura.key] = ids
+			container:AddAuraSlot(aura.key, spec.filter, {
+				candidateFilters = { includeSpellIDs = ids },
+				initializeFrame = function(button)
+					ns.Safe("aura button", InitialiseButton, button, anchor)
+				end,
+			})
+		end
 	end
 	container:SetUnit(spec.unit)
 	container:SetEnabled(true)
@@ -651,9 +777,8 @@ local function RefreshReminders(sideName, force)
 	end
 	entry.remindersWanted = wanted
 	for _, anchor in ipairs(entry.anchors) do
-		if anchor.reminder then
-			anchor.reminder:SetShown(wanted and anchor.reminderIcon ~= nil)
-		end
+		anchor.reminderWanted = wanted
+		UpdateReminderShown(anchor)
 	end
 end
 
@@ -684,6 +809,7 @@ local function CreateAll()
 		end
 	end
 	RefreshAllReminders()
+	RefreshItemTimers()
 end
 
 -- A newly learned spell or rank: refresh the IDs each slot accepts, and the
@@ -693,6 +819,9 @@ local function RefreshSpellIds()
 	for sideName, entry in pairs(containers) do
 		local changed = false
 		ForEachAura(entry.spec, function(aura)
+			if aura.itemIds then
+				return -- an item cooldown has no aura slot
+			end
 			local ids = SpellIdSet(aura)
 			if not SameSet(ids, entry.ids[aura.key]) then
 				entry.ids[aura.key] = ids
@@ -744,6 +873,8 @@ local EVENTS = {
 	PLAYER_REGEN_ENABLED = CreateAll, -- only does anything if creation had to wait for combat to end
 	PLAYER_TARGET_CHANGED = RefreshTarget,
 	SPELLS_CHANGED = RefreshSpellIds,
+	BAG_UPDATE_COOLDOWN = RefreshItemTimers,
+	SPELL_UPDATE_COOLDOWN = RefreshItemTimers, -- a used-up item is no longer in a bag
 }
 
 local eventFrame = CreateFrame("Frame")
