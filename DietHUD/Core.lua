@@ -131,6 +131,7 @@ end)
 local function PrintHelp()
 	ns.Print("commands:")
 	ns.Print("  /diethud diag    report which APIs return secret values (reruns automatically when you next enter combat)")
+	ns.Print("  /diethud feed    make the DietFeed food and drink macro, and say what it would use")
 	ns.Print("  /diethud errors  list this session's errors with repeat counts")
 end
 
@@ -139,6 +140,8 @@ SlashCmdList.DIETHUD = function(input)
 	local command = strlower(strtrim(input or ""))
 	if command == "diag" then
 		ns.Safe("diag", ns.RunDiagnostics)
+	elseif command == "feed" then
+		ns.Safe("feed", ns.RunFeedCommand)
 	elseif command == "errors" then
 		PrintErrorCounts()
 	else

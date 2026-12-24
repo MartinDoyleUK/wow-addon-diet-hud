@@ -8,4 +8,5 @@ Core.lua
 Slices.lua
 HUD.lua
 Auras.lua
+Feed.lua
 Diag.lua
