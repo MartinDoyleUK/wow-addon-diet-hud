@@ -230,3 +230,12 @@ Durable things learned while building DietHUD. Newest last.
 - The warlock's left side now has eight places, all that fit without overlapping (Mark of the Wild and Thorns each moved up one).
 - **Seen in game (2026-12-19):** the owner ran this build, with the rest of the warlock icons, and reported it all looks good. Not itemised, so if something is off, check these first: an active icon fully covering its reminder, the greying in the curse and bane rows, and a stone used in combat.
 - `Auras.lua` was also run under Lua 5.1 with a mocked game API (the timer starting, ending and swapping with the reminder).
+
+## 2026-12-24: food and drink macro
+
+- **The request was "eat or drink only below 90%", which cannot be done:** `UnitHealth("player")` and `UnitPower("player", 0)` were both rechecked out of combat in game on this date and are still secret. `Frame:SetAttribute` is documented as refusing secrets from addon code, so a curve's answer cannot be handed to a secure button either.
+- **What `Feed.lua` does instead:** "below full" per bar, from changes, like the HUD's "recovering" state. A change marks the bar; four quiet seconds out of combat clear it. Combat never clears it (health does not regenerate there), and the quiet time restarts when combat ends. For mana it starts five seconds after the last cast, when regeneration may be paused.
+- **Life Tap and Dark Pact** are the case that prompted this (water wasted after tapping to full). The tap itself changes mana, so by the plain rule it would ask for water. Instead a tap clears the mana need, changes within a second of it are ignored, and the next regeneration tick restores the need if the bar was not filled.
+- **The macro is only edited** out of combat, when its text changes, when its body is one DietHUD would write, and while the Macros window is closed (an edit would discard what is being typed there).
+- **Adapted from AutoFeed** (MIT): the scan, the "restores" patterns and the late item data retry. Its licence ships as `DietHUD/AutoFeed-LICENSE.txt`.
+- **Checked under Lua 5.1 with a mocked game API only; not yet seen in game.** Unproven there: how often health and mana events fire while regenerating (the four seconds assume at least every two or so), whether a full bar is truly silent, and whether the cast event's spell ID is plain. If water is offered after a tap, or food at full health, start with those.
