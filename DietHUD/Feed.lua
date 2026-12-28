@@ -13,6 +13,7 @@
 local _, ns = ...
 
 local MACRO_NAME = "DietFeed"
+local MACRO_MARKER = "#DietHUD" -- the second line of every body written here; the game ignores it
 local MACRO_ICON = 134400 -- the "?" icon, which lets #showtooltip choose
 local MANA = Enum and Enum.PowerType and Enum.PowerType.Mana or 0
 
@@ -267,7 +268,7 @@ end
 -- line that works with Shift held or a right-click, in case the guess is wrong.
 local function BuildBody()
 	if not bestFood and not bestDrink then
-		return '#showtooltip\n/run print("DietHUD: no food or water in your bags")'
+		return "#showtooltip\n" .. MACRO_MARKER .. '\n/run print("DietHUD: no food or water in your bags")'
 	end
 	local eating, drinking = ReadConsuming()
 	local eat = bestFood and needed.health and not eating or false
@@ -296,10 +297,12 @@ local function BuildBody()
 		end
 	end
 	local shown = (drink and not eat) and bestDrink or bestFood or bestDrink
-	return ("#showtooltip item:%d\n"):format(shown.id) .. table.concat(lines, "\n")
+	return ("#showtooltip item:%d\n%s\n"):format(shown.id, MACRO_MARKER) .. table.concat(lines, "\n")
 end
 
--- Never touch a macro of the same name that somebody else wrote.
+-- Never touch a macro of the same name that somebody else wrote, or one of
+-- ours that has been changed: it must carry the marker and hold nothing but
+-- lines DietHUD writes. The lines alone prove nothing, being ordinary ones.
 local function IsOurBody(body)
 	if type(body) ~= "string" then
 		return false
@@ -310,6 +313,8 @@ local function IsOurBody(body)
 		local ours
 		if count == 1 then
 			ours = line == "#showtooltip" or line:find("^#showtooltip item:%d+$")
+		elseif count == 2 then
+			ours = line == MACRO_MARKER
 		else
 			ours = line:find("^/use item:%d+$")
 				or line:find("^/use %[mod:shift%]%[btn:2%] item:%d+$")
@@ -319,7 +324,7 @@ local function IsOurBody(body)
 			return false
 		end
 	end
-	return count > 1
+	return count > 2
 end
 
 local lastBody
@@ -353,7 +358,8 @@ local function Refresh()
 	if not IsOurBody(GetMacroBody(index)) then
 		if not warnedForeign then
 			warnedForeign = true
-			ns.Print("the macro " .. MACRO_NAME .. " is not one DietHUD wrote, so it is left alone.")
+			ns.Print("the macro " .. MACRO_NAME .. " is not marked as DietHUD's, so it is left alone. If it is yours to hand over, make "
+				.. MACRO_MARKER .. " its second line; otherwise rename it and use /diethud feed.")
 		end
 		return
 	end
