@@ -2,7 +2,9 @@
 -- outside of each arc, each spell in its own fixed place: short ones from the
 -- top down, standing buffs from the bottom up.
 --   left (player):  chosen buffs on you;
---   right (target): chosen debuffs of yours on the target.
+--   right (target): chosen debuffs of yours on the target;
+--   centre:         one large icon under your character, for what you act on
+--                   mid-fight (the warlock's Demonic Brand).
 -- The lists depend on the player's class (see SIDES). An aura marked
 -- `remind` that you know but do not have up shows a faded, crossed-out icon
 -- in its place instead, as a reminder to put it up. An entry with `itemIds`
@@ -69,6 +71,11 @@ local PET_BARS_TOP_ANGLE = PET_BARS_BOTTOM_ANGLE + 2 * BAR_END_ANGLE * 0.4 -- PE
 local FIRST_ICON_ANGLE = math.rad(16) -- above the circle's centre line; the power arc ends at 18.5
 local ICON_PITCH = 46 -- centre to centre, along the arc
 
+-- The centre icon: the arcs' icon enlarged, just under your character, where
+-- HUD.lua puts the combo points (energy users only, so no warlock has both).
+local CENTRE_SCALE = 1.6
+local CENTRE_Y = -165 -- COMBO_ROW_Y in HUD.lua
+
 -- Which auras to show: each side's `auras` from the top place down, and its
 -- `bottomAuras` from the bottom place up. A side's `byClass` entry for the
 -- player's class (UnitClass's English token) comes first in each list, then
@@ -88,6 +95,9 @@ local ICON_PITCH = 46 -- centre to centre, along the arc
 -- is up, and while one is up the others are greyed with no cross.
 -- `showCount = true` shows the aura's count (stacks or charges left) as the
 -- number on the icon, in place of the seconds left; the sweep still shows the time.
+-- `talentId` is for an aura from a passive talent, which has no spell you cast
+-- to look up in `names`: the reminder shows if you have that talent, with the
+-- icon of the first of the `ids`.
 -- `itemIds` instead of `ids` makes the entry an item cooldown: its icon shows,
 -- with the time left, while any of those items is on cooldown. With `remind`
 -- (and, in `names`, the spell that makes the item), the crossed-out icon shows
@@ -233,10 +243,6 @@ local SIDES = {
 					},
 					-- Improved Shadow Bolt's proc on the target: not a spellbook spell.
 					{ key = "ShadowVulnerability", names = {}, ids = { 17794, 17797, 17798, 17799, 17800 } },
-					-- Searing Pain's brand (a Demonology talent): how many of your
-					-- demon's empowered attacks are left on the target. 1293696 is the
-					-- brand; the talent itself is 1293695.
-					{ key = "DemonicBrand", names = {}, ids = { 1293696 }, showCount = true },
 				},
 				-- Crowd control, at the bottom: whichever is up, with its time left.
 				bottomAuras = {
@@ -250,6 +256,30 @@ local SIDES = {
 							710, 18647, -- Banish
 							1098, 11725, 11726, -- Enslave Demon
 						},
+					},
+				},
+			},
+		},
+	},
+	-- One large icon in the middle; its frame is made here, only when a class
+	-- has an entry. Its reminder is a call to act, so it is bright, and shows
+	-- only while you are fighting with a living pet.
+	centre = {
+		unit = "target",
+		filter = "HARMFUL|PLAYER",
+		remindOnlyFightingWithPet = true,
+		byClass = {
+			WARLOCK = {
+				auras = {
+					-- Searing Pain's brand (a Demonology talent): how many of your
+					-- demon's empowered attacks are left on the target.
+					{
+						key = "DemonicBrand",
+						names = {},
+						ids = { 1293696 },
+						talentId = 1293695,
+						showCount = true,
+						remind = true,
 					},
 				},
 			},
@@ -277,7 +307,13 @@ local function SideAuras(spec, classToken)
 	if #auras == 0 and #bottomAuras == 0 then
 		return nil
 	end
-	return { unit = spec.unit, filter = spec.filter, auras = auras, bottomAuras = bottomAuras }
+	return {
+		unit = spec.unit,
+		filter = spec.filter,
+		remindOnlyFightingWithPet = spec.remindOnlyFightingWithPet,
+		auras = auras,
+		bottomAuras = bottomAuras,
+	}
 end
 
 -- The player's class token (such as "WARLOCK"), or nil if it cannot be read.
@@ -368,8 +404,28 @@ local function SpellIdSet(aura)
 	return ids
 end
 
+-- The aura's icon if you have the passive talent it comes from, or nil.
+local function TalentAuraIcon(aura)
+	local isSpellKnown = C_SpellBook and C_SpellBook.IsSpellKnown
+	if type(isSpellKnown) ~= "function" or not (C_Spell and C_Spell.GetSpellTexture) then
+		return nil
+	end
+	local known = isSpellKnown(aura.talentId, Enum.SpellBookSpellBank.Player)
+	if ns.IsSecret(known) or known ~= true then
+		return nil
+	end
+	local icon = C_Spell.GetSpellTexture(aura.ids[1])
+	if ns.IsSecret(icon) then
+		return nil
+	end
+	return icon
+end
+
 -- The icon of the first of the aura's spells you know, or nil if you know none.
 local function KnownSpellIcon(aura)
+	if aura.talentId then
+		return TalentAuraIcon(aura)
+	end
 	local icon
 	ForEachKnownSpell(aura, function(info)
 		local iconID = info.iconID
@@ -403,6 +459,7 @@ end
 -- (side + 4), whose buttons are on the same anchor. The cross stays inside
 -- the disc, so a shown button hides all of it.
 local REMINDER_ALPHA = 0.45
+local CENTRE_REMINDER_ALPHA = 0.9
 local REMINDER_CROSS_COLOUR = { 0.9, 0.15, 0.1 }
 local REMINDER_CROSS_THICKNESS = 3
 local REMINDER_CROSS_HALF = 11 -- each arm's reach from the centre along x and y; the disc's radius is about 18
@@ -419,11 +476,11 @@ local function CreateCrossLine(frame, fromX, fromY)
 	line:SetEndPoint("CENTER", frame, -fromX, -fromY)
 end
 
-local function CreateReminder(side, anchor)
+local function CreateReminder(side, anchor, alpha)
 	local reminder = CreateFrame("Frame", nil, anchor)
 	reminder:SetAllPoints(anchor)
 	reminder:SetFrameLevel(side:GetFrameLevel())
-	reminder:SetAlpha(REMINDER_ALPHA)
+	reminder:SetAlpha(alpha)
 	reminder:Hide()
 
 	local icon = reminder:CreateTexture(nil, "ARTWORK")
@@ -504,7 +561,16 @@ end
 
 -- Reminders show while you are alive and, on the target's side, while the
 -- target is alive and can be attacked (a curse reminder on a friend is noise).
-local function RemindersWanted(unit)
+-- The centre's also need a fight in progress and a living pet.
+local inCombat = false
+
+local function RemindersWanted(spec)
+	local unit = spec.unit
+	if spec.remindOnlyFightingWithPet then
+		if not inCombat or not IsPlainTrue(UnitExists("pet")) or IsPlainTrue(UnitIsDeadOrGhost("pet")) then
+			return false
+		end
+	end
 	if IsPlainTrue(UnitIsDeadOrGhost(unit)) then
 		return false
 	end
@@ -710,6 +776,11 @@ end
 -- The anchors are the addon's own frames, so they can be moved at any time
 -- (in combat too); the engine's buttons are pinned to them and follow.
 local function PlaceAnchor(sideName, anchor)
+	if sideName == "centre" then
+		anchor:ClearAllPoints()
+		anchor:SetPoint("CENTER")
+		return
+	end
 	local side = ns.sides[sideName]
 	-- The canvas's outer edge is the left side's left and the right side's right.
 	local corner = sideName == "left" and "TOPLEFT" or "TOPRIGHT"
@@ -745,8 +816,29 @@ local function LayoutRows(sideName, entry)
 	end
 end
 
+-- The centre icon's own "side": enlarged as a whole, and always at full
+-- opacity (the arcs fade out of combat, but it shows nothing then unless the
+-- aura is up).
+local centreFrame
+local function CentreFrame()
+	if not centreFrame then
+		centreFrame = CreateFrame("Frame", "DietHUDCentreAura", UIParent)
+		centreFrame:SetSize(ICON_SQUARE, ICON_SQUARE)
+		centreFrame:SetScale(CENTRE_SCALE)
+		-- Offsets are in the frame's own, scaled units.
+		centreFrame:SetPoint("CENTER", UIParent, "CENTER", 0, CENTRE_Y / CENTRE_SCALE)
+		centreFrame:SetFrameStrata("LOW")
+	end
+	return centreFrame
+end
+
 local function CreateSideAuras(sideName, spec)
-	local side = ns.sides and ns.sides[sideName]
+	local side
+	if sideName == "centre" then
+		side = CentreFrame()
+	else
+		side = ns.sides and ns.sides[sideName]
+	end
 	if not side then
 		return
 	end
@@ -769,7 +861,7 @@ local function CreateSideAuras(sideName, spec)
 		anchor.sideLevel = side:GetFrameLevel()
 		PlaceAnchor(sideName, anchor)
 		if aura.remind or (row and row.remind) then
-			anchor.reminder = CreateReminder(side, anchor)
+			anchor.reminder = CreateReminder(side, anchor, sideName == "centre" and CENTRE_REMINDER_ALPHA or REMINDER_ALPHA)
 			UpdateReminderIcon(anchor)
 		end
 		entry.anchors[#entry.anchors + 1] = anchor
@@ -816,7 +908,7 @@ local function RefreshReminders(sideName, force)
 	if not entry then
 		return
 	end
-	local wanted = RemindersWanted(entry.spec.unit)
+	local wanted = RemindersWanted(entry.spec)
 	if wanted == entry.remindersWanted and not force then
 		return
 	end
@@ -904,18 +996,39 @@ function ns.SetPetBarsShown(shown)
 end
 
 local function RefreshTarget()
-	local entry = containers.right
-	if entry then
-		entry.container:UpdateAllAuras()
+	for sideName, entry in pairs(containers) do
+		if entry.spec.unit == "target" then
+			entry.container:UpdateAllAuras()
+			RefreshReminders(sideName)
+		end
 	end
-	RefreshReminders("right")
+end
+
+local function RefreshChangedReminders()
+	for sideName in pairs(containers) do
+		RefreshReminders(sideName)
+	end
+end
+
+local function SetInCombat(fighting)
+	inCombat = fighting
+	RefreshChangedReminders()
 end
 
 -- Events ------------------------------------------------------------------------
 
 local EVENTS = {
-	PLAYER_ENTERING_WORLD = CreateAll,
-	PLAYER_REGEN_ENABLED = CreateAll, -- only does anything if creation had to wait for combat to end
+	PLAYER_ENTERING_WORLD = function()
+		SetInCombat(InCombatLockdown() and true or false)
+		CreateAll()
+	end,
+	PLAYER_REGEN_DISABLED = function()
+		SetInCombat(true)
+	end,
+	PLAYER_REGEN_ENABLED = function()
+		SetInCombat(false)
+		CreateAll() -- only does anything if creation had to wait for combat to end
+	end,
 	PLAYER_TARGET_CHANGED = RefreshTarget,
 	SPELLS_CHANGED = RefreshSpellIds,
 	BAG_UPDATE_COOLDOWN = RefreshItemTimers,
@@ -936,24 +1049,25 @@ eventFrame:SetScript("OnEvent", function(_, event)
 	ns.Safe("auras " .. event, EVENTS[event])
 end)
 
--- Whether a side's reminders are wanted changes with a death (UNIT_HEALTH;
--- also fires on resurrection) or with whether the target can be attacked
--- (UNIT_FLAGS, UNIT_FACTION: a duel, a mind control, an escort turning).
-local REMINDER_UNIT_EVENTS = { "UNIT_HEALTH", "UNIT_FLAGS", "UNIT_FACTION" }
-local SIDE_BY_UNIT = { player = "left", target = "right" }
-local reminderEventFrame = CreateFrame("Frame")
+-- Whether reminders are wanted changes with a death (UNIT_HEALTH; also fires
+-- on resurrection), with whether the target can be attacked (UNIT_FLAGS,
+-- UNIT_FACTION: a duel, a mind control, an escort turning), or with the pet
+-- coming, going or dying (UNIT_PET fires for its owner).
+local REMINDER_UNIT_EVENTS = {
+	{ units = { "player", "target" }, events = { "UNIT_HEALTH", "UNIT_FLAGS", "UNIT_FACTION" } },
+	{ units = { "player" }, events = { "UNIT_PET" } },
+	{ units = { "pet" }, events = { "UNIT_HEALTH", "UNIT_FLAGS" } },
+}
 
-local function RegisterReminderEvent(event)
-	reminderEventFrame:RegisterUnitEvent(event, "player", "target")
-end
-
-for _, event in ipairs(REMINDER_UNIT_EVENTS) do
-	ns.Safe("register " .. event, RegisterReminderEvent, event)
-end
-
-reminderEventFrame:SetScript("OnEvent", function(_, _, unit)
-	local sideName = SIDE_BY_UNIT[unit]
-	if sideName then
-		ns.Safe("aura reminders", RefreshReminders, sideName)
+-- A frame per group: registering an event again on one frame replaces its units.
+for _, group in ipairs(REMINDER_UNIT_EVENTS) do
+	local reminderEventFrame = CreateFrame("Frame")
+	for _, event in ipairs(group.events) do
+		ns.Safe("register " .. event, function()
+			reminderEventFrame:RegisterUnitEvent(event, unpack(group.units))
+		end)
 	end
-end)
+	reminderEventFrame:SetScript("OnEvent", function()
+		ns.Safe("aura reminders", RefreshChangedReminders)
+	end)
+end
