@@ -62,6 +62,8 @@ On this client `/reload` is enough, even for a brand-new addon folder: DietHUD (
 
 `/diethud feed` makes a character macro, `DietFeed`, to drag to your action bar. Out of combat DietHUD rewrites it as things change, so one press eats only while your health is below full, drinks only while your mana is, does both if both are, and does nothing if neither is. It skips whatever you are already eating or drinking. Holding Shift, or a right-click, uses both anyway.
 
+DietHUD only rewrites a `DietFeed` macro whose second line is `#DietHUD` (the game ignores it) and whose other lines are ones it writes. Any other macro of that name is left alone, with a note in chat.
+
 - **Which item:** the one that restores the most, conjured first on a tie. Well Fed food is used only when there is no plain food, and raw fish last. One item that restores both is used alone when you need both. Potions, bandages and percentage foods are not used.
 - **"Below full" is a guess from regeneration,** because health and mana are secret: a bar that keeps changing is not full, and one quiet for four seconds is (longer for mana after a cast). There is no way to use a percentage such as 90%.
 - **Life Tap** drops the water at once, on the assumption that it filled your mana. If it did not, the next tick of mana regeneration brings the water back.
