@@ -239,3 +239,10 @@ Durable things learned while building DietHUD. Newest last.
 - **The macro is only edited** out of combat, when its text changes, when its body is one DietHUD would write, and while the Macros window is closed (an edit would discard what is being typed there).
 - **Adapted from AutoFeed** (MIT): the scan, the "restores" patterns and the late item data retry. Its licence ships as `DietHUD/AutoFeed-LICENSE.txt`.
 - **Checked under Lua 5.1 with a mocked game API only; not yet seen in game.** Unproven there: how often health and mana events fire while regenerating (the four seconds assume at least every two or so), whether a full bar is truly silent, and whether the cast event's spell ID is plain. If water is offered after a tap, or food at full health, start with those.
+
+## 2026-12-28: Demonic Brand's attacks left
+
+- **The "Searing Brand" is Demonic Brand,** a Demonology talent: Searing Pain brands the target for 10 seconds and your demon's next 2, 4 or 6 attacks on it (by talent rank) are empowered. The talent is spell 1293695; it modifies the charges of 1293696, the 10-second aura, so that is the ID the slot filters on (both from Wowhead's Forever data).
+- **The count is drawn by the engine** (`showCount` in `Auras.lua`): `button:SetApplicationCount(fontString, { formatter = ... })` inside `initializeFrame`. Without a formatter the engine blanks a count of 1 (`Blizzard_CustomAuraButton.lua`), which would hide the last attack, so a `C_StringUtil.CreateNumericRuleFormatter` prints everything from 1 up.
+- It takes the last free place on the warlock's target side: seven from the top and one at the bottom, all eight that fit.
+- **Unproven until seen in game:** that 1293696 is the aura on the target with the warlock as its caster (no icon at all if not), and that its charges are reported as the aura's `applications`, the only count the engine's button can show (an icon with no number if not).

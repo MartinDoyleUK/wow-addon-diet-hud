@@ -44,6 +44,11 @@ local countdownFont = CreateFont(COUNTDOWN_FONT_NAME)
 countdownFont:SetFont(FONT_PATH, COUNTDOWN_FONT_SIZE, "OUTLINE")
 countdownFont:SetTextColor(1, 1, 1)
 
+-- The number on an icon that counts something (`showCount`) instead of its
+-- time left: larger, and yellow so it is not read as seconds.
+local COUNT_FONT_SIZE = 24
+local COUNT_COLOUR = { 1, 0.82, 0 }
+
 -- Geometry, in UI units on a side's canvas: x in from the canvas's outer
 -- edge, y down from its top (the design pack's circle, as in
 -- tools/import_design.py). Icon centres sit on a circle just outside the
@@ -81,6 +86,8 @@ local ICON_PITCH = 46 -- centre to centre, along the arc
 -- a time) side by side in one place, fanning out from the arc: the spells you
 -- know first, in order. With `remind`, all of them are crossed out while none
 -- is up, and while one is up the others are greyed with no cross.
+-- `showCount = true` shows the aura's count (stacks or charges left) as the
+-- number on the icon, in place of the seconds left; the sweep still shows the time.
 -- `itemIds` instead of `ids` makes the entry an item cooldown: its icon shows,
 -- with the time left, while any of those items is on cooldown. With `remind`
 -- (and, in `names`, the spell that makes the item), the crossed-out icon shows
@@ -226,6 +233,10 @@ local SIDES = {
 					},
 					-- Improved Shadow Bolt's proc on the target: not a spellbook spell.
 					{ key = "ShadowVulnerability", names = {}, ids = { 17794, 17797, 17798, 17799, 17800 } },
+					-- Searing Pain's brand (a Demonology talent): how many of your
+					-- demon's empowered attacks are left on the target. 1293696 is the
+					-- brand; the talent itself is 1293695.
+					{ key = "DemonicBrand", names = {}, ids = { 1293696 }, showCount = true },
 				},
 				-- Crowd control, at the bottom: whichever is up, with its time left.
 				bottomAuras = {
@@ -538,9 +549,40 @@ local function CreateTimerArt(frame)
 	return icon, cooldown
 end
 
+-- Turns an aura's count into the text on its icon. The engine's own default
+-- leaves a count of 1 blank, which would hide the last one left. nil if this
+-- client cannot make one (the default then applies).
+local countFormatter
+local function CountFormatter()
+	if not countFormatter and C_StringUtil and C_StringUtil.CreateNumericRuleFormatter then
+		local formatter = C_StringUtil.CreateNumericRuleFormatter()
+		formatter:SetBreakpoints({
+			{ threshold = 0, format = "" },
+			{ threshold = 1, format = "%d" },
+		})
+		countFormatter = formatter
+	end
+	return countFormatter
+end
+
+-- Replaces the seconds left on a button's icon with the aura's count. The
+-- engine writes the number (it is secret in combat). It needs a frame of its
+-- own above the cooldown, whose sweep would otherwise darken it.
+local function ShowCount(button, cooldown)
+	cooldown:SetHideCountdownNumbers(true)
+	local overlay = CreateFrame("Frame", nil, button)
+	overlay:SetAllPoints(button)
+	overlay:SetFrameLevel(cooldown:GetFrameLevel() + 1)
+	local count = overlay:CreateFontString(nil, "OVERLAY")
+	count:SetFont(FONT_PATH, COUNT_FONT_SIZE, "OUTLINE")
+	count:SetTextColor(COUNT_COLOUR[1], COUNT_COLOUR[2], COUNT_COLOUR[3])
+	count:SetPoint("CENTER", overlay, "CENTER")
+	button:SetApplicationCount(count, { formatter = CountFormatter() })
+end
+
 -- Everything a button will ever need, done in its one setup window: its
--- place (on `anchor`), its icon and time left, and, for a spell in a row, the
--- covers that grey the row's others.
+-- place (on `anchor`), its icon and time left (or count), and, for a spell in
+-- a row, the covers that grey the row's others.
 local function InitialiseButton(button, anchor)
 	button:ClearAllPoints()
 	button:SetAllPoints(anchor)
@@ -549,6 +591,9 @@ local function InitialiseButton(button, anchor)
 	local icon, cooldown = CreateTimerArt(button)
 	button:SetIcon(icon)
 	button:SetDurationCooldown(cooldown)
+	if anchor.aura.showCount then
+		ShowCount(button, cooldown)
+	end
 
 	-- Only the spells known when the button is made get a cover: a button
 	-- cannot be changed later, so a spell learned afterwards is greyed from
